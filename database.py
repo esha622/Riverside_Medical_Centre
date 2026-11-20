@@ -1,10 +1,7 @@
 from sqlalchemy import create_engine, Column, Integer, String, Float, Text, Boolean, ForeignKey, event
 from sqlalchemy.orm import declarative_base, relationship, sessionmaker
-
-# Create the base class for SQLAlchemy models
 Base = declarative_base()
 
-# 1. Patients Table
 class Patient(Base):
     __tablename__ = 'patients'
     

@@ -1,32 +1,36 @@
 import tkinter as tk
-from database import start_database, Staff, Service
-from datalayer import ClinicDAL
+
+from database import start_database
 from logic import ClinicLogic
 from gui import RiversideGUI
 
-def setup_clinic_catalog(session):
-    if session.query(Staff).count() == 0:
-        doc1 = Staff(first_name="Sarah", last_name="Jenkins", role="GP", specialism="General Practice")
-        doc2 = Staff(first_name="David", last_name="Patel", role="Specialist", specialism="Cardiology")
-        doc3 = Staff(first_name="Emily", last_name="Chen", role="Dentist", specialism="Dental Care")
+# Import the actual DAL class from datalayer.py
+# Example: from datalayer import ClinicDAL
 
-        srv1 = Service(service_name="General Consultation", fee=45.00)
-        srv2 = Service(service_name="Cardiology Checkup", fee=110.00)
-        srv3 = Service(service_name="Dental Screening", fee=65.00)
-
-        session.add_all([doc1, doc2, doc3, srv1, srv2, srv3])
-        session.commit()
 
 def main():
+
+    # 1. Connect to SQLite
     session = start_database()
-    setup_clinic_catalog(session)
 
-    dal = ClinicDAL(session)
-    logic = ClinicLogic(dal)
+    # 2. Create the Data Access Layer
+    # dal = ClinicDAL(session)
 
+    # 3. Create Business Logic
+    # logic = ClinicLogic(dal)
+
+    # 4. Create the GUI
     root = tk.Tk()
-    app = RiversideGUI(root, logic)
-    root.mainloop()
+
+    # 5. Connect GUI with Business Logic
+    # RiversideGUI(root, logic)
+
+    # 6. Start application
+    try:
+        root.mainloop()
+    finally:
+        session.close()
+
 
 if __name__ == "__main__":
     main()
