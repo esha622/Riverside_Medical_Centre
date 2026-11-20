@@ -1,114 +1,134 @@
+import os
+import hmac
+import hashlib
+import re
 
 from datetime import datetime, date
 from sqlalchemy.exc import IntegrityError
 
+def hash_password(password):
+    """
+    Convert a password into a secure hash.
+    The original password is never stored.
+    """
 
+    if len(password) < 8:
+        raise ValueError(
+            "Password must contain at least 8 characters."
+        )
+
+    salt = os.urandom(16)
+    iterations = 260000
+
+    hashed = hashlib.pbkdf2_hmac(
+        "sha256",
+        password.encode("utf-8"),
+        salt,
+        iterations
+    )
+
+    return (
+        f"{iterations}${salt.hex()}${hashed.hex()}"
+    )
+
+
+def verify_password(password, stored_hash):
+    """
+    Verify an entered password against its stored hash.
+    """
+
+    try:
+        iterations, salt, expected_hash = stored_hash.split("$")
+
+        calculated_hash = hashlib.pbkdf2_hmac(
+            "sha256",
+            password.encode("utf-8"),
+            bytes.fromhex(salt),
+            int(iterations)
+        )
+
+        return hmac.compare_digest(
+            calculated_hash,
+            bytes.fromhex(expected_hash)
+        )
+
+    except (ValueError, AttributeError, TypeError):
+        return False
 class ClinicLogic:
-    """
-    Business Logic Layer for Riverside Medical Centre.
-
-    Responsibilities:
-    - Validate patient information
-    - Enforce role-based permissions
-    - Prevent invalid appointments
-    - Prevent conflicting bookings
-    - Coordinate database operations through the DAL
-    - Provide information for dashboard pages
-    """
 
     def __init__(self, dal):
+        """
+        Connect business logic to the data access layer.
+        """
         self.dal = dal
 
-    # ==========================================
-    # 1. HELPER METHODS
-    # ==========================================
+    def login(self, username, password):
+        """
+        Authenticate a user using the database.
+        """
 
-    def _role(self, user):
-        """Get the role of the logged-in user."""
+        account = self.dal.get_user(username.strip())
 
-        if not isinstance(user, dict):
+        if account is None:
+            raise ValueError("Invalid username or password.")
+
+        if not verify_password(
+            password,
+            account.password_hash
+        ):
+            raise ValueError("Invalid username or password.")
+
+        return {
+            "id": account.user_id,
+            "name": account.display_name,
+            "role": account.role,
+            "patient_id": account.patient_id,
+            "staff_id": account.staff_id
+        }
+
+    def require(self, user, allowed_roles):
+        """
+        Check whether the logged-in user has permission.
+        """
+
+        if not user or "id" not in user:
+            raise PermissionError("Please log in first.")
+
+        account = self.dal.get_user_by_id(user["id"])
+
+        if account is None:
+            raise PermissionError("User account not found.")
+
+        if account.role not in allowed_roles:
             raise PermissionError(
-                "You must log in to access this feature."
+                "ACCESS DENIED: You do not have permission."
             )
 
-        role = user.get("role", "")
+        return account
 
-        if role == "Admin":
-            return "Administrator"
+    def validate_patient(self, name, dob, phone, email):
+        """
+        Validate patient details before saving.
+        """
 
-        return role
+        parts = name.strip().split(maxsplit=1)
 
-    def _require_role(self, user, allowed_roles):
-        """Check whether the user has permission."""
-
-        role = self._role(user)
-
-        if role not in allowed_roles:
-            raise PermissionError(
-                "Access denied. Your account does not "
-                "have permission for this action."
-            )
-
-    def _patient_id(self, user):
-        """Get the patient ID linked to a patient account."""
-
-        self._require_role(user, ["Patient"])
-
-        patient_id = user.get("patient_id")
-
-        if patient_id is None:
-            raise PermissionError(
-                "Your account is not linked to a patient record."
-            )
-
-        return int(patient_id)
-
-    def _staff_id(self, user):
-        """Get the staff ID linked to a doctor account."""
-
-        self._require_role(user, ["Doctor"])
-
-        staff_id = user.get("staff_id")
-
-        if staff_id is None:
-            raise PermissionError(
-                "Your account is not linked to a staff record."
-            )
-
-        return int(staff_id)
-
-    def _validate_patient(
-        self, first_name, last_name, dob, phone, email
-    ):
-        """Validate patient details before saving."""
-
-        first_name = first_name.strip()
-        last_name = last_name.strip()
-        phone = phone.strip()
-        email = email.strip().lower()
-
-        if not first_name or not last_name:
+        if len(parts) != 2:
             raise ValueError(
-                "First name and last name are required."
+                "Please enter both first and last name."
             )
 
-        if not email or "@" not in email:
-            raise ValueError(
-                "Please enter a valid email address."
-            )
-
-        if not phone:
-            raise ValueError(
-                "Phone number is required."
-            )
+        first_name = parts[0]
+        last_name = parts[1]
 
         try:
             birth_date = datetime.strptime(
-                dob, "%Y-%m-%d"
+                dob.strip(), "%Y-%m-%d"
             ).date()
+
         except ValueError:
             raise ValueError(
-                "Date of birth must use YYYY-MM-DD."
+                "Date of birth must be YYYY-MM-DD."
             )
 
         if birth_date > date.today():
@@ -116,436 +136,492 @@ class ClinicLogic:
                 "Date of birth cannot be in the future."
             )
 
+        if not re.fullmatch(
+            r"[+\d\s()\-]{7,22}",
+            phone.strip()
+        ):
+            raise ValueError(
+                "Please enter a valid phone number."
+            )
+
+        if not re.fullmatch(
+            r"[^\s@]+@[^\s@]+\.[^\s@]+",
+            email.strip()
+        ):
+            raise ValueError(
+                "Please enter a valid email address."
+            )
+
         return (
             first_name,
             last_name,
-            dob,
-            phone,
-            email
+            dob.strip(),
+            phone.strip(),
+            email.strip().lower()
         )
 
-    # ==========================================
-    # 2. PATIENT REGISTRATION
-    # ==========================================
-
-    def register_patient(
-        self, first_name, last_name, dob, phone, email
-    ):
+    def patients(self, user, search=""):
         """
-        Compatibility method for your original code.
-
-        Returns:
-            (True, message) on success
-            (False, message) on failure
+        Retrieve patients according to user permissions.
         """
 
-        try:
-            details = self._validate_patient(
-                first_name,
-                last_name,
-                dob,
-                phone,
-                email
-            )
-
-            patient = self.dal.add_patient(*details)
-
-            return (
-                True,
-                f"Patient registered successfully! "
-                f"Patient ID: {patient.patient_id}"
-            )
-
-        except IntegrityError:
-            self.dal.session.rollback()
-
-            return (
-                False,
-                "A patient with this email or phone "
-                "number already exists."
-            )
-
-        except ValueError as error:
-            return False, str(error)
-
-    def create_patient(
-        self, user, full_name, email, phone, dob
-    ):
-        """
-        Create a patient from the dashboard.
-        """
-
-        self._require_role(
+        account = self.require(
             user,
-            ["Administrator", "Receptionist"]
+            ("Administrator", "Receptionist", "Doctor")
         )
 
-        name_parts = full_name.strip().split(maxsplit=1)
+        records = self.dal.patients(search)
 
-        if len(name_parts) != 2:
-            raise ValueError(
-                "Enter both first name and last name."
+        # Doctors can only see patients assigned to them.
+        if account.role == "Doctor":
+
+            if account.staff_id is None:
+                raise PermissionError(
+                    "Doctor account is not linked to staff."
+                )
+
+            allowed_patient_ids = {
+                appointment.patient_id
+                for appointment in self.dal.appointments(
+                    staff_id=account.staff_id
+                )
+            }
+
+            records = [
+                patient
+                for patient in records
+                if patient.patient_id in allowed_patient_ids
+            ]
+
+        return [
+            (
+                patient.patient_id,
+                f"{patient.first_name} {patient.last_name}",
+                patient.dob,
+                patient.phone,
+                patient.email,
+                patient.registration_date
             )
+            for patient in records
+        ]
 
-        first_name, last_name = name_parts
+    def create_patient(self, user, name, dob, phone, email):
+        """
+        Register a new patient.
+        """
 
-        details = self._validate_patient(
-            first_name,
-            last_name,
-            dob,
-            phone,
-            email
+        self.require(
+            user,
+            ("Administrator", "Receptionist")
+        )
+
+        details = self.validate_patient(
+            name, dob, phone, email
         )
 
         try:
             return self.dal.add_patient(*details)
 
         except IntegrityError:
-            self.dal.session.rollback()
-
             raise ValueError(
-                "This email or phone number "
-                "is already registered."
+                "A patient with this phone or email already exists."
             )
-
-    def list_patients(self, user, search=""):
-        """
-        Return patient information for authorised staff.
-
-        Expected output:
-        (ID, Full Name, Email, Phone, DOB)
-        """
-
-        self._require_role(
-            user,
-            ["Administrator", "Receptionist", "Doctor"]
-        )
-
-        patients = self.dal.get_all_patients()
-
-        results = []
-
-        for patient in patients:
-
-            full_name = (
-                f"{patient.first_name} "
-                f"{patient.last_name}"
-            )
-
-            if search:
-                term = search.lower()
-
-                if (
-                    term not in full_name.lower()
-                    and term not in patient.email.lower()
-                ):
-                    continue
-
-            results.append((
-                patient.patient_id,
-                full_name,
-                patient.email,
-                patient.phone,
-                patient.dob
-            ))
-
-        return results
 
     def update_patient(
-        self, user, patient_id,
-        full_name, email, phone, dob
+        self, user, patient_id, name, dob, phone, email
     ):
-        """Update an existing patient."""
+        """
+        Update an existing patient.
+        """
 
-        self._require_role(
+        self.require(
             user,
-            ["Administrator", "Receptionist"]
+            ("Administrator", "Receptionist")
         )
 
-        name_parts = full_name.strip().split(maxsplit=1)
-
-        if len(name_parts) != 2:
-            raise ValueError(
-                "Enter both first name and last name."
-            )
-
-        details = self._validate_patient(
-            name_parts[0],
-            name_parts[1],
-            dob,
-            phone,
-            email
+        details = self.validate_patient(
+            name, dob, phone, email
         )
 
         try:
             return self.dal.update_patient(
-                patient_id,
-                *details
+                patient_id, *details
             )
 
         except IntegrityError:
-            self.dal.session.rollback()
-
             raise ValueError(
-                "Email or phone number already exists."
+                "Phone number or email already exists."
             )
 
     def delete_patient(self, user, patient_id):
-        """Delete a patient if permitted."""
+        """
+        Delete a patient only if no linked history exists.
+        """
 
-        self._require_role(
+        self.require(user, ("Administrator",))
+
+        self.dal.delete_patient(patient_id)
+
+    def staff(self, user):
+        """
+        Retrieve healthcare professionals.
+        """
+
+        self.require(user, ("Administrator",))
+
+        return [
+            (
+                member.staff_id,
+                f"{member.first_name} {member.last_name}",
+                member.role,
+                member.specialism or ""
+            )
+            for member in self.dal.staff()
+        ]
+
+    def doctors(self, user):
+        """
+        Retrieve doctors for appointment booking.
+        """
+
+        self.require(
             user,
-            ["Administrator"]
+            (
+                "Administrator",
+                "Receptionist",
+                "Doctor",
+                "Patient"
+            )
         )
 
-        return self.dal.delete_patient(patient_id)
+        return [
+            (
+                member.staff_id,
+                f"{member.first_name} {member.last_name}"
+            )
+            for member in self.dal.staff()
+            if member.role == "Doctor"
+        ]
 
-    # ==========================================
-    # 3. ORIGINAL SECURE PATIENT ACCESS
-    # ==========================================
-
-    def fetch_patients_securely(self, user_role):
+    def create_staff(
+        self, user, name, role, specialism
+    ):
         """
-        Keep the original method for compatibility.
-
-        Full patient-directory access is limited
-        to Administrator and Doctor here.
-        Receptionist booking access is handled
-        separately through list_patients().
+        Add a new healthcare professional.
         """
 
-        if user_role not in [
-            "Admin", "Administrator", "Doctor"
-        ]:
-            return (
-                False,
-                "ACCESS DENIED: You cannot access "
-                "the full patient directory."
+        self.require(user, ("Administrator",))
+
+        parts = name.strip().split(maxsplit=1)
+
+        if len(parts) != 2:
+            raise ValueError(
+                "Please enter the staff member's full name."
             )
 
-        return True, self.dal.get_all_patients()
+        if role not in (
+            "Doctor", "Nurse", "Receptionist"
+        ):
+            raise ValueError("Invalid staff role.")
 
-    # ==========================================
-    # 4. APPOINTMENT VALIDATION
-    # ==========================================
+        return self.dal.add_staff(
+            parts[0],
+            parts[1],
+            role,
+            specialism.strip()
+        )
 
-    def _validate_appointment_time(self, date_time):
+    def update_staff(
+        self, user, staff_id, name, role, specialism
+    ):
+        """
+        Update healthcare professional details.
+        """
+
+        self.require(user, ("Administrator",))
+
+        parts = name.strip().split(maxsplit=1)
+
+        if len(parts) != 2:
+            raise ValueError(
+                "Please enter the staff member's full name."
+            )
+
+        if role not in (
+            "Doctor", "Nurse", "Receptionist"
+        ):
+            raise ValueError("Invalid staff role.")
+
+        existing = self.dal.staff_member(staff_id)
+
+        if existing is None:
+            raise ValueError("Staff member not found.")
+
+        if existing.role == "Doctor" and role != "Doctor":
+
+            appointments = self.dal.appointments(
+                staff_id=existing.staff_id
+            )
+
+            if appointments:
+                raise ValueError(
+                    "Cannot change this doctor's role because "
+                    "appointments are linked to their record."
+                )
+
+        return self.dal.update_staff(
+            staff_id,
+            parts[0],
+            parts[1],
+            role,
+            specialism.strip()
+        )
+    def services(self, user):
+        """
+        Retrieve available medical services.
+        """
+
+        self.require(
+            user,
+            (
+                "Administrator",
+                "Receptionist",
+                "Doctor",
+                "Patient"
+            )
+        )
+
+        return [
+            (
+                service.service_id,
+                service.service_name,
+                f"{service.fee:.2f}"
+            )
+            for service in self.dal.services()
+        ]
+
+    def save_service(
+        self, user, name, fee, service_id=None
+    ):
+        """
+        Add or update a medical service.
+        """
+
+        self.require(user, ("Administrator",))
+
+        if not name.strip():
+            raise ValueError(
+                "Service name cannot be empty."
+            )
 
         try:
-            appointment_time = datetime.strptime(
-                date_time,
+            amount = float(fee)
+
+        except (ValueError, TypeError):
+            raise ValueError(
+                "Service fee must be a number."
+            )
+
+        if not (0 <= amount < float("inf")):
+            raise ValueError(
+                "Service fee must be a finite, non-negative number."
+            )
+
+        try:
+            if service_id is not None:
+                return self.dal.update_service(
+                    service_id,
+                    name.strip(),
+                    amount
+                )
+
+            return self.dal.add_service(
+                name.strip(),
+                amount
+            )
+
+        except IntegrityError:
+            raise ValueError(
+                "A service with this name already exists."
+            )
+
+    def visible_appointments(self, user):
+        """
+        Retrieve appointments based on logged-in role.
+        """
+
+        account = self.require(
+            user,
+            (
+                "Administrator",
+                "Receptionist",
+                "Doctor",
+                "Patient"
+            )
+        )
+
+        if account.role == "Doctor":
+
+            if account.staff_id is None:
+                raise PermissionError(
+                    "Doctor account is not linked to staff."
+                )
+
+            appointments = self.dal.appointments(
+                staff_id=account.staff_id
+            )
+
+        elif account.role == "Patient":
+
+            if account.patient_id is None:
+                raise PermissionError(
+                    "Patient account is not linked to a patient."
+                )
+
+            appointments = self.dal.appointments(
+                patient_id=account.patient_id
+            )
+
+        else:
+            appointments = self.dal.appointments()
+
+        return [
+            (
+                appointment.appointment_id,
+
+                (
+                    f"{appointment.patient.first_name} "
+                    f"{appointment.patient.last_name}"
+                ),
+
+                (
+                    f"{appointment.staff.first_name} "
+                    f"{appointment.staff.last_name}"
+                ),
+
+                appointment.service.service_name,
+
+                appointment.date_time,
+
+                appointment.status
+            )
+            for appointment in appointments
+        ]
+
+    def book(
+        self,
+        user,
+        patient_id,
+        staff_id,
+        service_id,
+        date_time
+    ):
+        """
+        Book a new appointment.
+        """
+
+        account = self.require(
+            user,
+            (
+                "Administrator",
+                "Receptionist",
+                "Patient"
+            )
+        )
+        if account.role == "Patient":
+            patient_id = account.patient_id
+
+        try:
+            patient_id = int(patient_id)
+            staff_id = int(staff_id)
+            service_id = int(service_id)
+
+        except (ValueError, TypeError):
+            raise ValueError(
+                "Please select a patient, doctor and service."
+            )
+
+        patient = self.dal.patient(patient_id)
+
+        if patient is None:
+            raise ValueError("Patient does not exist.")
+
+        doctor = self.dal.staff_member(staff_id)
+
+        if doctor is None or doctor.role != "Doctor":
+            raise ValueError(
+                "Please select a valid doctor."
+            )
+
+        service = self.dal.service(service_id)
+
+        if service is None:
+            raise ValueError(
+                "Please select a valid service."
+            )
+
+        try:
+            appointment_date = datetime.strptime(
+                date_time.strip(),
                 "%Y-%m-%d %H:%M"
             )
 
         except ValueError:
             raise ValueError(
-                "Date and time must use "
-                "YYYY-MM-DD HH:MM."
+                "Appointment date must be YYYY-MM-DD HH:MM."
             )
 
-        if appointment_time <= datetime.now():
+        if appointment_date <= datetime.now():
             raise ValueError(
                 "Cannot book an appointment in the past."
             )
 
-        return appointment_time
-
-    def _check_booking_conflicts(
-        self, patient_id, staff_id, date_time
-    ):
-        """
-        Check whether the doctor or patient already
-        has an appointment at the exact same time.
-
-        Note:
-        Duration-based overlap checking will require
-        a duration field or a defined slot policy.
-        """
-
-        appointments = self.dal.get_full_appointment_list()
-
-        for row in appointments:
-
-            # This method expects the DAL to return:
-            # (appointment_id, patient_id, staff_id,
-            #  service_id, patient_name, date_time,
-            #  status)
-            existing_patient_id = int(row[1])
-            existing_staff_id = int(row[2])
-            existing_time = str(row[5])
-            existing_status = str(row[6])
-
-            if existing_status not in [
-                "Scheduled", "Booked"
-            ]:
-                continue
-
-            if existing_time != date_time:
-                continue
-
-            if existing_staff_id == int(staff_id):
-                raise ValueError(
-                    "This doctor already has an "
-                    "appointment at that time."
-                )
-
-            if existing_patient_id == int(patient_id):
-                raise ValueError(
-                    "This patient already has an "
-                    "appointment at that time."
-                )
-
-    # ==========================================
-    # 5. ORIGINAL APPOINTMENT METHOD
-    # ==========================================
-
-    def schedule_appointment(
-        self, patient_id, staff_id,
-        service_id, date_time
-    ):
-        """
-        Compatibility method for your original GUI.
-        Returns (success, message).
-        """
-
-        try:
-            self._validate_appointment_time(date_time)
-
-            self._check_booking_conflicts(
-                patient_id,
-                staff_id,
-                date_time
-            )
-
-            appointment = self.dal.add_appointment(
-                patient_id,
-                staff_id,
-                service_id,
-                date_time
-            )
-
-            return (
-                True,
-                f"Appointment booked successfully! "
-                f"ID: {appointment.appointment_id}"
-            )
-
-        except IntegrityError:
-            self.dal.session.rollback()
-
-            return (
-                False,
-                "Invalid patient, staff or service ID."
-            )
-
-        except ValueError as error:
-            return False, str(error)
-
-    # ==========================================
-    # 6. DASHBOARD BOOKING METHOD
-    # ==========================================
-
-    def book(
-        self, user, patient_id,
-        staff_id, service_id, date_time
-    ):
-        """Book an appointment with role checks."""
-
-        self._require_role(
-            user,
-            ["Administrator", "Receptionist", "Patient"]
+        # Normalise the date/time before checking conflicts.
+        formatted_date = appointment_date.strftime(
+            "%Y-%m-%d %H:%M"
         )
 
-        if self._role(user) == "Patient":
-            patient_id = self._patient_id(user)
-
-        if patient_id is None:
-            raise ValueError(
-                "A valid patient is required."
-            )
-
-        self._validate_appointment_time(date_time)
-
-        self._check_booking_conflicts(
+        conflicts = self.dal.conflicts(
             patient_id,
             staff_id,
-            date_time
+            formatted_date
         )
+
+        if conflicts:
+            raise ValueError(
+                "This doctor or patient already has an "
+                "appointment at the selected time."
+            )
 
         try:
             return self.dal.add_appointment(
                 patient_id,
                 staff_id,
                 service_id,
-                date_time
+                formatted_date
             )
 
         except IntegrityError:
-            self.dal.session.rollback()
-
             raise ValueError(
-                "Unable to create appointment. "
-                "Check the selected IDs."
+                "Unable to book appointment. "
+                "Please check the selected records."
             )
-
-    # ==========================================
-    # 7. APPOINTMENT LISTING
-    # ==========================================
-
-    def list_appointments(self, user):
-        """
-        Return appointments appropriate for the role.
-
-        Expected display format:
-        (ID, Patient, Doctor, Service, Date, Status)
-        """
-
-        role = self._role(user)
-
-        rows = self.dal.get_appointment_dashboard_rows()
-
-        if role == "Patient":
-
-            patient_id = self._patient_id(user)
-
-            rows = [
-                row for row in rows
-                if int(row[6]) == patient_id
-            ]
-
-        elif role == "Doctor":
-
-            staff_id = self._staff_id(user)
-
-            rows = [
-                row for row in rows
-                if int(row[7]) == staff_id
-            ]
-
-        elif role not in [
-            "Administrator", "Receptionist"
-        ]:
-            raise PermissionError(
-                "You cannot view appointments."
-            )
-
-        return [
-            row[:6]
-            for row in rows
-        ]
-
-    # ==========================================
-    # 8. CANCEL APPOINTMENT
-    # ==========================================
 
     def cancel(self, user, appointment_id):
+        """
+        Cancel an appointment without deleting its history.
+        """
 
-        self._require_role(
+        account = self.require(
             user,
-            ["Administrator", "Receptionist", "Patient"]
+            (
+                "Administrator",
+                "Receptionist",
+                "Patient"
+            )
         )
 
-        appointment = self.dal.get_appointment(
+        appointment = self.dal.appointment(
             appointment_id
         )
 
@@ -554,35 +630,40 @@ class ClinicLogic:
                 "Appointment not found."
             )
 
-        if self._role(user) == "Patient":
+        if account.role == "Patient":
 
-            if appointment.patient_id != self._patient_id(user):
+            if appointment.patient_id != account.patient_id:
                 raise PermissionError(
-                    "You can only cancel your own appointments."
+                    "You cannot cancel another patient's appointment."
                 )
 
-        if appointment.status == "Completed":
+        if appointment.status != "Scheduled":
             raise ValueError(
-                "Completed appointments cannot be cancelled."
+                "Only scheduled appointments can be cancelled."
             )
 
-        return self.dal.update_appointment_status(
+        return self.dal.set_appointment_status(
             appointment_id,
             "Cancelled"
         )
 
-    # ==========================================
-    # 9. COMPLETE CONSULTATION
-    # ==========================================
-
     def complete(
-        self, user, appointment_id,
-        outcome, follow_up
+        self,
+        user,
+        appointment_id,
+        notes,
+        outcome,
+        follow_up
     ):
+        """
+        Allow a doctor to complete their own appointment.
+        """
 
-        self._require_role(user, ["Doctor"])
+        account = self.require(
+            user, ("Doctor",)
+        )
 
-        appointment = self.dal.get_appointment(
+        appointment = self.dal.appointment(
             appointment_id
         )
 
@@ -591,15 +672,19 @@ class ClinicLogic:
                 "Appointment not found."
             )
 
-        if appointment.staff_id != self._staff_id(user):
+        if appointment.staff_id != account.staff_id:
             raise PermissionError(
-                "You cannot complete another "
-                "doctor's appointment."
+                "This appointment is not assigned to you."
             )
 
-        if appointment.status == "Cancelled":
+        if appointment.status != "Scheduled":
             raise ValueError(
-                "Cancelled appointments cannot be completed."
+                "Only scheduled appointments can be completed."
+            )
+
+        if not notes.strip():
+            raise ValueError(
+                "Consultation notes are required."
             )
 
         if not outcome.strip():
@@ -607,24 +692,25 @@ class ClinicLogic:
                 "Consultation outcome is required."
             )
 
-        return self.dal.save_appointment_record(
+        return self.dal.add_record(
             appointment_id,
+            notes.strip(),
             outcome.strip(),
-            follow_up.strip()
+            bool(follow_up)
         )
-
-    # ==========================================
-    # 10. VIEW APPOINTMENT RECORD
-    # ==========================================
 
     def view_record(self, user, appointment_id):
+        """
+        Allow doctors and patients to access
+        only authorised consultation records.
+        """
 
-        self._require_role(
+        account = self.require(
             user,
-            ["Doctor", "Patient"]
+            ("Doctor", "Patient")
         )
 
-        appointment = self.dal.get_appointment(
+        appointment = self.dal.appointment(
             appointment_id
         )
 
@@ -633,215 +719,183 @@ class ClinicLogic:
                 "Appointment not found."
             )
 
-        if self._role(user) == "Doctor":
+        if account.role == "Doctor":
 
-            if appointment.staff_id != self._staff_id(user):
+            if appointment.staff_id != account.staff_id:
                 raise PermissionError(
-                    "You cannot view this record."
+                    "You cannot access this consultation record."
                 )
 
-        if self._role(user) == "Patient":
+        elif account.role == "Patient":
 
-            if appointment.patient_id != self._patient_id(user):
+            if appointment.patient_id != account.patient_id:
                 raise PermissionError(
-                    "You cannot view another patient's record."
+                    "You cannot access another patient's record."
                 )
 
-        return self.dal.get_appointment_record(
-            appointment_id
+        record = appointment.record
+
+        if record is None:
+            return None
+
+        return (
+            record.notes,
+            record.outcome,
+            "Yes" if record.follow_up else "No"
         )
+    def accounts(self, user):
+        """
+        Administrator can view registered user accounts.
+        Password hashes are never returned.
+        """
 
-    # ==========================================
-    # 11. SERVICES
-    # ==========================================
-
-    def list_services(self, user):
-
-        self._require_role(
-            user,
-            [
-                "Administrator", "Receptionist",
-                "Doctor", "Patient"
-            ]
+        self.require(
+            user, ("Administrator",)
         )
-
-        services = self.dal.get_all_services()
 
         return [
             (
-                service.service_id,
-                service.service_name,
-                service.fee
+                account.user_id,
+                account.username,
+                account.display_name,
+                account.role,
+                account.patient_id or "",
+                account.staff_id or ""
             )
-            for service in services
+            for account in self.dal.users()
         ]
 
-    def add_service(self, user, name, fee):
-
-        self._require_role(
-            user, ["Administrator"]
-        )
-
-        if not name.strip():
-            raise ValueError(
-                "Service name is required."
-            )
-
-        try:
-            fee = float(fee)
-        except ValueError:
-            raise ValueError(
-                "Service fee must be a number."
-            )
-
-        if fee < 0:
-            raise ValueError(
-                "Service fee cannot be negative."
-            )
-
-        return self.dal.add_service(
-            name.strip(),
-            fee
-        )
-
-    def update_service(
-        self, user, service_id, name, fee
+    def create_account(
+        self,
+        user,
+        username,
+        password,
+        name,
+        role,
+        linked_id=""
     ):
+        """
+        Administrator creates a new login account.
+        """
 
-        self._require_role(
-            user, ["Administrator"]
+        self.require(
+            user, ("Administrator",)
         )
 
-        if not name.strip():
+        valid_roles = (
+            "Administrator",
+            "Doctor",
+            "Receptionist",
+            "Patient"
+        )
+
+        if role not in valid_roles:
             raise ValueError(
-                "Service name is required."
+                "Invalid user role."
             )
-
-        try:
-            fee = float(fee)
-        except ValueError:
-            raise ValueError(
-                "Service fee must be numeric."
-            )
-
-        if fee < 0:
-            raise ValueError(
-                "Service fee cannot be negative."
-            )
-
-        return self.dal.update_service(
-            service_id,
-            name.strip(),
-            fee
-        )
-
-    # ==========================================
-    # 12. HEALTHCARE PROFESSIONALS
-    # ==========================================
-
-    def list_professionals(self, user):
-
-        self._require_role(
-            user,
-            [
-                "Administrator", "Receptionist",
-                "Doctor", "Patient"
-            ]
-        )
-
-        professionals = self.dal.get_all_staff()
-
-        return [
-            (
-                staff.staff_id,
-                f"{staff.first_name} {staff.last_name}",
-                staff.role,
-                staff.specialism or ""
-            )
-            for staff in professionals
-            if staff.role.lower() == "doctor"
-        ]
-
-    # ==========================================
-    # 13. USER ACCOUNTS
-    # ==========================================
-
-    def list_users(self, user):
-
-        self._require_role(
-            user, ["Administrator"]
-        )
-
-        return self.dal.get_user_rows()
-
-    def create_user(
-        self, user, username,
-        password, role, full_name
-    ):
-
-        self._require_role(
-            user, ["Administrator"]
-        )
 
         if not username.strip():
             raise ValueError(
                 "Username is required."
             )
 
-        if len(password) < 8:
+        if not name.strip():
             raise ValueError(
-                "Password must have at least 8 characters."
+                "Display name is required."
             )
 
-        if role not in [
-            "Administrator", "Doctor",
-            "Receptionist", "Patient"
-        ]:
-            raise ValueError(
-                "Invalid account role."
+        patient_id = None
+        staff_id = None
+        if role == "Patient":
+
+            if not linked_id:
+                raise ValueError(
+                    "Patient ID is required."
+                )
+
+            patient = self.dal.patient(linked_id)
+
+            if patient is None:
+                raise ValueError(
+                    "Patient ID does not exist."
+                )
+
+            patient_id = patient.patient_id
+
+        if role == "Doctor":
+
+            if not linked_id:
+                raise ValueError(
+                    "Doctor Staff ID is required."
+                )
+
+            doctor = self.dal.staff_member(linked_id)
+
+            if doctor is None or doctor.role != "Doctor":
+                raise ValueError(
+                    "Please enter a valid doctor Staff ID."
+                )
+
+            staff_id = doctor.staff_id
+
+        encrypted_password = hash_password(password)
+
+        try:
+            return self.dal.add_user(
+                username.strip(),
+                encrypted_password,
+                name.strip(),
+                role,
+                patient_id,
+                staff_id
             )
 
-        return self.dal.create_user(
-            username.strip(),
-            password,
-            role,
-            full_name.strip()
-        )
-
-    # ==========================================
-    # 14. DASHBOARD STATISTICS
-    # ==========================================
+        except IntegrityError:
+            raise ValueError(
+                "Username or linked patient/staff account "
+                "already exists."
+            )
 
     def dashboard(self, user):
+        """
+        Return dashboard statistics according to role.
+        """
 
-        role = self._role(user)
-
-        if role == "Administrator":
-
-            return self.dal.get_admin_dashboard_stats()
-
-        if role in [
-            "Doctor", "Patient", "Receptionist"
-        ]:
-
-            appointments = self.list_appointments(user)
-
-            booked = sum(
-                1 for row in appointments
-                if row[5] in ["Scheduled", "Booked"]
+        account = self.require(
+            user,
+            (
+                "Administrator",
+                "Receptionist",
+                "Doctor",
+                "Patient"
             )
-
-            completed = sum(
-                1 for row in appointments
-                if row[5] == "Completed"
-            )
-
-            return {
-                "appointments": len(appointments),
-                "booked": booked,
-                "completed": completed
-            }
-
-        raise PermissionError(
-            "Unknown user role."
         )
+        if account.role == "Administrator":
+            return self.dal.report()
+
+        appointments = self.visible_appointments(user)
+
+        return {
+            "appointments": len(appointments),
+
+            "scheduled": sum(
+                appointment[5] == "Scheduled"
+                for appointment in appointments
+            ),
+
+            "completed": sum(
+                appointment[5] == "Completed"
+                for appointment in appointments
+            )
+        }
+    
+    def performance_plan(self, user):
+        """
+        Administrator can inspect the SQLite query plan.
+        """
+
+        self.require(
+            user, ("Administrator",)
+        )
+
+        return self.dal.query_plan()

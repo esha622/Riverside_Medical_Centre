@@ -1,185 +1,98 @@
-
-from tkinter import Text, messagebox
+import tkinter as tk
+from tkinter import messagebox
 
 from pages.common import (
-    heading, section, cards, field,
-    button, table, selected_id,
-    action, label
+    title, panel, field, action, cards,
+    appointment_table, chosen, execute
 )
 
 
-def show_doctor(parent, user, logic, section_name, refresh):
-    appointments = logic.list_appointments(user)
-    if section_name == "Overview":
+SECTIONS = (
+    "Overview", "My Appointments", "Consultations"
+)
 
-        heading(
-            parent,
-            f"Welcome, {user['name']}",
-            "Your appointments and consultation workload"
-        )
 
-        data = logic.dashboard(user)
+def show_doctor(parent, user, logic, page, refresh):
+    title(parent, page, f"Welcome, {user['name']}")
+
+    appointments = logic.visible_appointments(user)
+
+    if page == "Overview":
+        stats = logic.dashboard(user)
 
         cards(parent, [
-            ("My Appointments", data["appointments"]),
-            ("Booked", data["booked"]),
-            ("Completed", data["completed"])
+            ("My Appointments", stats["appointments"]),
+            ("Scheduled", stats["scheduled"]),
+            ("Completed", stats["completed"])
         ])
 
-        body = section(parent, "My Appointment Schedule")
+        body = panel(parent, "My Recent Appointments")
+        appointment_table(body, appointments[:8])
 
-        table(
-            body,
-            (
-                "ID", "Patient", "Doctor",
-                "Service", "Date and Time", "Status"
-            ),
-            [
-                row[:6]
-                for row in appointments[:8]
-            ]
-        )
+    elif page == "My Appointments":
+        body = panel(parent, "My Appointment Schedule")
+        appointment_table(body, appointments)
 
-        return
+    elif page == "Consultations":
+        body = panel(parent, "Select Appointment")
+        tree = appointment_table(body, appointments)
 
-    if section_name == "My Appointments":
+        form = panel(parent, "Consultation Details")
 
-        heading(
-            parent,
-            "My Appointments",
-            "Appointments assigned to your doctor account"
-        )
+        tk.Label(
+            form, text="Consultation notes",
+            bg="white"
+        ).pack(anchor="w")
 
-        body = section(
-            parent,
-            "Appointment Schedule"
-        )
+        notes = tk.Text(form, height=5, wrap="word")
+        notes.pack(fill="x", pady=(5, 12))
 
-        table(
-            body,
-            (
-                "ID", "Patient", "Doctor",
-                "Service", "Date and Time", "Status"
-            ),
-            [
-                row[:6]
-                for row in appointments
-            ]
-        )
+        outcome = field(form, "Outcome")
 
-        return
+        follow_up = tk.BooleanVar(value=False)
+        tk.Checkbutton(
+            form, text="Follow-up required",
+            variable=follow_up, bg="white"
+        ).pack(anchor="w", pady=10)
 
-    if section_name == "Consultation Records":
-
-        heading(
-            parent,
-            "Consultation Records",
-            "Record appointment outcomes and follow-up information"
-        )
-
-        body = section(
-            parent,
-            "Assigned Appointments"
-        )
-
-        tree = table(
-            body,
-            (
-                "ID", "Patient", "Doctor",
-                "Service", "Date and Time", "Status"
-            ),
-            [
-                row[:6]
-                for row in appointments
-            ]
-        )
-
-        form = section(
-            parent,
-            "Consultation Outcome"
-        )
-
-        label(
-            form,
-            "Select an appointment from the table above."
-        ).pack(anchor="w", pady=5)
-
-        label(
-            form,
-            "Outcome / Administrative Notes"
-        ).pack(anchor="w", pady=(10, 4))
-
-        notes = Text(
-            form,
-            height=5,
-            width=65,
-            wrap="word"
-        )
-
-        notes.pack(
-            anchor="w",
-            fill="x"
-        )
-
-        follow_up = field(
-            form,
-            "Follow-up Information (Optional)"
-        )
-
-        def save_consultation():
-
-            appointment_id = selected_id(tree)
-
-            outcome = notes.get(
-                "1.0", "end"
-            ).strip()
-
+        def save():
             logic.complete(
                 user,
-                appointment_id,
-                outcome,
+                int(chosen(tree)[0]),
+                notes.get("1.0", "end").strip(),
+                outcome.get(),
                 follow_up.get()
             )
 
-        button(
-            form,
-            "Save and Complete Appointment",
-            lambda: action(save_consultation, refresh),
-            True
-        ).pack(anchor="w", pady=12)
+        action(
+            form, "Complete Consultation",
+            lambda: execute(save, refresh)
+        ).pack(anchor="w", pady=7)
 
-        def view_record():
-
+        def view():
             try:
-                appointment_id = selected_id(tree)
-
                 record = logic.view_record(
-                    user,
-                    appointment_id
+                    user, int(chosen(tree)[0])
                 )
 
                 if record:
-                    messagebox.showinfo(
-                        "Appointment Record",
-                        f"Outcome: {record[0]}\n\n"
-                        f"Follow-up: {record[1]}"
+                    message = (
+                        f"Notes: {record[0]}\n\n"
+                        f"Outcome: {record[1]}\n\n"
+                        f"Follow-up: {record[2]}"
                     )
                 else:
-                    messagebox.showinfo(
-                        "Appointment Record",
-                        "No completed record available."
-                    )
+                    message = "No consultation record exists."
 
+                messagebox.showinfo(
+                    "Consultation Record", message
+                )
             except (ValueError, PermissionError) as error:
                 messagebox.showwarning(
-                    "Record Unavailable",
-                    str(error)
+                    "Unable to view", str(error)
                 )
 
-        button(
-            form,
-            "View Selected Record",
-            view_record
-        ).pack(anchor="w")
-
-        return
+        action(
+            form, "View Selected Record",
+            view, False
+        ).pack(anchor="w", pady=7)

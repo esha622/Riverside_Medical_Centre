@@ -1,222 +1,80 @@
-
 from tkinter import messagebox
 
 from pages.common import (
-    heading, section, cards, field,
-    combo, button, table, selected_id,
-    action
+    title, panel, cards, appointment_table,
+    booking_page, action, chosen, execute
 )
 
 
-def show_patient(parent, user, logic, section_name, refresh):
-    if section_name == "Overview":
+SECTIONS = (
+    "Overview", "My Appointments",
+    "Book Appointment", "My Records"
+)
 
-        heading(
-            parent,
-            f"Welcome, {user['name']}",
-            "Your personal healthcare appointment dashboard"
-        )
 
-        data = logic.dashboard(user)
+def show_patient(parent, user, logic, page, refresh):
+    title(parent, page, f"Welcome, {user['name']}")
+
+    appointments = logic.visible_appointments(user)
+
+    if page == "Overview":
+        stats = logic.dashboard(user)
 
         cards(parent, [
-            ("My Appointments", data["appointments"]),
-            ("Booked", data["booked"]),
-            ("Completed", data["completed"])
+            ("Appointments", stats["appointments"]),
+            ("Scheduled", stats["scheduled"]),
+            ("Completed", stats["completed"])
         ])
 
-        body = section(
-            parent,
-            "My Recent Appointments"
-        )
+        body = panel(parent, "My Recent Appointments")
+        appointment_table(body, appointments[:8])
 
-        appointments = logic.list_appointments(user)
+    elif page == "My Appointments":
+        body = panel(parent, "My Appointment History")
+        tree = appointment_table(body, appointments)
 
-        table(
-            body,
-            (
-                "ID", "Patient", "Doctor",
-                "Service", "Date and Time", "Status"
-            ),
-            [
-                row[:6]
-                for row in appointments[:8]
-            ]
-        )
-
-        return
-
-    if section_name == "My Appointments":
-
-        heading(
-            parent,
-            "My Appointments",
-            "View and manage your appointment history"
-        )
-
-        body = section(
-            parent,
-            "Appointment History"
-        )
-
-        appointments = logic.list_appointments(user)
-
-        tree = table(
-            body,
-            (
-                "ID", "Patient", "Doctor",
-                "Service", "Date and Time", "Status"
-            ),
-            [
-                row[:6]
-                for row in appointments
-            ]
-        )
-
-        def cancel_appointment():
-
-            appointment_id = selected_id(tree)
-
-            logic.cancel(
-                user,
-                appointment_id
-            )
-
-        button(
-            body,
-            "Cancel Selected Appointment",
-            lambda: action(cancel_appointment, refresh)
+        action(
+            body, "Cancel Selected Appointment",
+            lambda: execute(
+                lambda: logic.cancel(
+                    user, int(chosen(tree)[0])
+                ), refresh
+            ), False
         ).pack(anchor="w", pady=12)
 
-        return
-
-    if section_name == "Book Appointment":
-
-        heading(
-            parent,
-            "Book an Appointment",
-            "Choose a doctor, service and appointment time"
+    elif page == "Book Appointment":
+        booking_page(
+            parent, user, logic, refresh,
+            choose_patient=False
         )
 
-        form = section(
-            parent,
-            "New Appointment"
-        )
+    elif page == "My Records":
+        body = panel(parent, "My Consultation History")
+        tree = appointment_table(body, appointments)
 
-        doctor_records = logic.list_professionals(user)
-
-        doctor, doctor_ids = combo(
-            form,
-            "Select Doctor",
-            [
-                (row[0], row[1])
-                for row in doctor_records
-            ]
-        )
-
-        service_records = logic.list_services(user)
-
-        service, service_ids = combo(
-            form,
-            "Select Medical Service",
-            [
-                (row[0], row[1])
-                for row in service_records
-            ]
-        )
-
-        appointment_date = field(
-            form,
-            "Date and Time (YYYY-MM-DD HH:MM)"
-        )
-
-        def book_appointment():
-
-            if not doctor.get() or not service.get():
-                raise ValueError(
-                    "Select a doctor and medical service."
-                )
-
-            logic.book(
-                user,
-                None,
-                doctor_ids[doctor.get()],
-                service_ids[service.get()],
-                appointment_date.get()
-            )
-
-        button(
-            form,
-            "Book My Appointment",
-            lambda: action(book_appointment, refresh),
-            True
-        ).pack(anchor="w", pady=12)
-
-        return
-
-    if section_name == "My Records":
-
-        heading(
-            parent,
-            "My Appointment Records",
-            "View completed appointment outcomes and follow-ups"
-        )
-
-        body = section(
-            parent,
-            "My Appointment History"
-        )
-
-        appointments = logic.list_appointments(user)
-
-        tree = table(
-            body,
-            (
-                "ID", "Patient", "Doctor",
-                "Service", "Date and Time", "Status"
-            ),
-            [
-                row[:6]
-                for row in appointments
-            ]
-        )
-
-        def view_record():
-
+        def view():
             try:
-                appointment_id = selected_id(tree)
-
                 record = logic.view_record(
-                    user,
-                    appointment_id
+                    user, int(chosen(tree)[0])
                 )
 
                 if record:
-
-                    messagebox.showinfo(
-                        "My Appointment Record",
-                        f"Outcome: {record[0]}\n\n"
-                        f"Follow-up: {record[1]}"
+                    message = (
+                        f"Notes: {record[0]}\n\n"
+                        f"Outcome: {record[1]}\n\n"
+                        f"Follow-up: {record[2]}"
                     )
-
                 else:
+                    message = "No completed record available."
 
-                    messagebox.showinfo(
-                        "My Appointment Record",
-                        "No completed appointment record available."
-                    )
-
+                messagebox.showinfo(
+                    "My Consultation Record", message
+                )
             except (ValueError, PermissionError) as error:
-
                 messagebox.showwarning(
-                    "Record Unavailable",
-                    str(error)
+                    "Unable to view", str(error)
                 )
 
-        button(
-            body,
-            "View Selected Record",
-            view_record
+        action(
+            body, "View Selected Record", view
         ).pack(anchor="w", pady=12)
-
-        return

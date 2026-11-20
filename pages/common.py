@@ -1,388 +1,362 @@
-
 import tkinter as tk
 from tkinter import ttk, messagebox
-import calendar
-from datetime import date
 
-# Dashboard colours
-BG = "#F4F7FB"
-WHITE = "#FFFFFF"
-NAVY = "#162C46"
-MUTED = "#69798C"
+BG = "#F3F7FB"
+NAVY = "#142D45"
 TEAL = "#0D9488"
-BORDER = "#E2E8F0"
+WHITE = "#FFFFFF"
+TEXT = "#23364D"
+MUTED = "#718096"
+BORDER = "#E1E8EF"
 
 
-def label(parent, text, size=11, bold=False,
-          color=NAVY, bg=WHITE, **kwargs):
-
-    return tk.Label(
-        parent,
-        text=text,
-        font=("Helvetica", size,
-              "bold" if bold else "normal"),
-        fg=color,
-        bg=bg,
-        **kwargs
-    )
-
-
-def heading(parent, title, description=""):
-
-    label(
-        parent, title, 20, True, bg=BG
+def title(parent, heading, subtitle=""):
+    tk.Label(
+        parent, text=heading, bg=BG, fg=NAVY,
+        font=("Helvetica", 23, "bold")
     ).pack(anchor="w", pady=(0, 4))
 
-    if description:
-        label(
-            parent, description, 10,
-            color=MUTED, bg=BG
-        ).pack(anchor="w", pady=(0, 18))
+    if subtitle:
+        tk.Label(
+            parent, text=subtitle, bg=BG, fg=MUTED,
+            font=("Helvetica", 11)
+        ).pack(anchor="w", pady=(0, 20))
 
 
-def panel(parent):
-    outer = tk.Frame(
-        parent,
-        bg=WHITE,
+def panel(parent, heading):
+    frame = tk.Frame(
+        parent, bg=WHITE,
         highlightbackground=BORDER,
         highlightthickness=1
     )
-    outer.pack(fill="x", pady=(0, 14))
+    frame.pack(fill="x", pady=(0, 16))
 
-    body = tk.Frame(outer, bg=WHITE)
-    body.pack(fill="both", expand=True,
-              padx=18, pady=16)
+    tk.Label(
+        frame, text=heading, bg=WHITE, fg=NAVY,
+        font=("Helvetica", 13, "bold")
+    ).pack(anchor="w", padx=18, pady=(16, 8))
 
+    body = tk.Frame(frame, bg=WHITE)
+    body.pack(fill="both", expand=True, padx=18, pady=(0, 16))
     return body
 
 
-def section(parent, title):
+def field(parent, label, value=""):
+    tk.Label(
+        parent, text=label, bg=WHITE, fg=MUTED,
+        font=("Helvetica", 10)
+    ).pack(anchor="w", pady=(9, 4))
 
-    body = panel(parent)
+    entry = ttk.Entry(parent, width=40)
+    entry.pack(fill="x", ipady=5)
 
-    label(
-        body, title, 13, True
-    ).pack(anchor="w", pady=(0, 8))
-
-    return body
-
-
-def button(parent, text, command, primary=False):
-
-    background = TEAL if primary else "#EAF1F7"
-    foreground = WHITE if primary else NAVY
-
-    return tk.Button(
-        parent,
-        text=text,
-        command=command,
-        bg=background,
-        fg=foreground,
-        activebackground=background,
-        activeforeground=foreground,
-        relief="flat",
-        cursor="hand2",
-        font=("Helvetica", 10, "bold"),
-        padx=13,
-        pady=9,
-        bd=0
-    )
-
-
-def field(parent, title):
-
-    label(
-        parent, title, 10, color=MUTED
-    ).pack(anchor="w", pady=(8, 3))
-
-    entry = ttk.Entry(parent, width=36)
-    entry.pack(anchor="w", fill="x")
+    if value:
+        entry.insert(0, str(value))
 
     return entry
 
+def dropdown(parent, label, choices):
+    tk.Label(
+        parent,
+        text=label,
+        bg=WHITE,
+        fg=TEXT,
+        font=("Helvetica", 10, "bold")
+    ).pack(anchor="w", pady=(14, 6))
 
-def combo(parent, title, choices):
-    """
-    choices = [(id, name), ...]
-    Returns dropdown and ID lookup dictionary.
-    """
-
-    label(
-        parent, title, 10, color=MUTED
-    ).pack(anchor="w", pady=(8, 3))
-
-    options = {
-        f"{item[1]} (ID {item[0]})": item[0]
-        for item in choices
+    mapping = {
+        f"{name} · ID {identifier}": identifier
+        for identifier, name in choices
     }
 
-    dropdown = ttk.Combobox(
+    combo = ttk.Combobox(
         parent,
-        values=list(options),
-        state="readonly"
+        state="readonly",
+        values=list(mapping.keys()),
+        style="Riverside.TCombobox",
+        height=12
     )
-    dropdown.pack(anchor="w", fill="x")
 
-    if options:
-        dropdown.current(0)
+    combo.pack(fill="x", ipady=5)
+    combo.set("")
 
-    return dropdown, options
+    return combo, mapping
 
 
-def table(parent, columns, rows, height=11):
-
-    container = tk.Frame(parent, bg=WHITE)
-    container.pack(
-        fill="both", expand=True, pady=(8, 0)
+def action(parent, label, command, primary=True):
+    return tk.Button(
+        parent, text=label, command=command,
+        bg=TEAL if primary else "#E7EFF5",
+        fg=WHITE if primary else NAVY,
+        activebackground="#0F766E",
+        activeforeground=WHITE,
+        relief="flat", cursor="hand2",
+        padx=18, pady=10,
+        font=("Helvetica", 10, "bold")
     )
+
+
+def grid_table(parent, columns, rows, height=9):
+    wrapper = tk.Frame(parent, bg=WHITE)
+    wrapper.pack(fill="both", expand=True, pady=6)
 
     tree = ttk.Treeview(
-        container,
-        columns=columns,
-        show="headings",
-        height=height,
-        selectmode="browse"
+        wrapper, columns=columns,
+        show="headings", height=height
     )
 
     for column in columns:
         tree.heading(column, text=column)
         tree.column(
-            column,
-            width=140,
-            minwidth=85,
-            stretch=True
+            column, width=135, minwidth=90, stretch=True
         )
 
     for row in rows:
         tree.insert("", "end", values=row)
 
-    scrollbar = ttk.Scrollbar(
-        container,
-        orient="vertical",
-        command=tree.yview
+    scroll = ttk.Scrollbar(
+        wrapper, orient="vertical", command=tree.yview
     )
+    tree.configure(yscrollcommand=scroll.set)
 
-    tree.configure(
-        yscrollcommand=scrollbar.set
-    )
-
-    tree.pack(
-        side="left", fill="both", expand=True
-    )
-    scrollbar.pack(side="right", fill="y")
+    tree.pack(side="left", fill="both", expand=True)
+    scroll.pack(side="right", fill="y")
 
     return tree
 
 
-def selected_id(tree):
-
-    selection = tree.selection()
-
-    if not selection:
-        raise ValueError(
-            "Please select a row from the table."
-        )
-
-    return int(
-        tree.item(selection[0], "values")[0]
-    )
+def chosen(tree):
+    selected = tree.selection()
+    if not selected:
+        raise ValueError("Please select a row.")
+    return tree.item(selected[0], "values")
 
 
-def action(callback, refresh=None):
-    """
-    Run a business operation and show feedback.
-    """
-
+def execute(operation, refresh):
     try:
-        result = callback()
-
-        messagebox.showinfo(
-            "Success",
-            "Your changes were saved successfully."
-        )
-
-        if refresh:
-            refresh()
-
-        return result
-
+        operation()
+        messagebox.showinfo("Success", "Changes saved successfully.")
+        refresh()
     except (ValueError, PermissionError) as error:
-        messagebox.showwarning(
-            "Cannot Complete Action",
-            str(error)
-        )
-
+        messagebox.showwarning("Unable to continue", str(error))
     except Exception as error:
         messagebox.showerror(
-            "Unexpected Error",
-            str(error)
+            "Application error",
+            f"{type(error).__name__}: {error}"
         )
 
 
 def cards(parent, items):
-    """
-    items = [("Patients", 25), ...]
-    """
+    container = tk.Frame(parent, bg=BG)
+    container.pack(fill="x", pady=(0, 20))
 
-    row = tk.Frame(parent, bg=BG)
-    row.pack(fill="x", pady=(0, 15))
-
-    for title, value in items:
-
+    for label, value in items:
         card = tk.Frame(
-            row,
-            bg=WHITE,
+            container, bg=WHITE,
             highlightbackground=BORDER,
             highlightthickness=1
         )
         card.pack(
-            side="left",
-            fill="both",
-            expand=True,
+            side="left", expand=True, fill="x",
             padx=(0, 10)
         )
 
-        label(
-            card, title.upper(), 9, color=MUTED
-        ).pack(anchor="w", padx=15, pady=(13, 5))
+        tk.Label(
+            card, text=label.upper(),
+            bg=WHITE, fg=MUTED,
+            font=("Helvetica", 9, "bold")
+        ).pack(anchor="w", padx=16, pady=(16, 5))
 
-        label(
-            card, str(value), 22, True
-        ).pack(anchor="w", padx=15, pady=(0, 14))
+        tk.Label(
+            card, text=str(value), bg=WHITE, fg=NAVY,
+            font=("Helvetica", 25, "bold")
+        ).pack(anchor="w", padx=16, pady=(0, 17))
 
 
-def bar_chart(parent, items):
-    """
-    Draw a simple chart using Tkinter Canvas.
-    """
-
-    canvas = tk.Canvas(
+def appointment_table(parent, rows):
+    return grid_table(
         parent,
-        height=190,
-        bg=WHITE,
-        highlightthickness=0
+        ("ID", "Patient", "Doctor",
+         "Service", "Date / Time", "Status"),
+        rows
     )
-    canvas.pack(fill="x", pady=(5, 8))
 
-    values = [
-        max(0, int(value))
-        for name, value in items
-    ]
 
-    maximum = max(values + [1])
+def patient_page(parent, user, logic, refresh, can_delete=False):
+    body = panel(parent, "Patient Directory")
 
-    def draw(event=None):
+    search = field(body, "Search by name, email or phone")
 
-        canvas.delete("all")
+    results = tk.Frame(body, bg=WHITE)
+    results.pack(fill="both", expand=True)
 
-        width = max(400, canvas.winfo_width())
-        count = max(1, len(items))
-        slot = (width - 35) / count
+    form = panel(parent, "Register or Edit Patient")
 
-        for index, (name, value) in enumerate(items):
+    name = field(form, "Full name")
+    dob = field(form, "Date of birth (YYYY-MM-DD)")
+    phone = field(form, "Phone number")
+    email = field(form, "Email address")
 
-            left = 20 + index * slot + slot * 0.18
-            right = 20 + (index + 1) * slot - slot * 0.18
+    state = {"id": None}
 
-            bar_height = 125 * max(
-                0, int(value)
-            ) / maximum
+    def load():
+        for widget in results.winfo_children():
+            widget.destroy()
 
-            canvas.create_rectangle(
-                left, 148 - bar_height,
-                right, 148,
-                fill=TEAL,
-                outline=""
+        tree = grid_table(
+            results,
+            ("ID", "Name", "DOB", "Phone",
+             "Email", "Registered"),
+            logic.patients(user, search.get())
+        )
+
+        def select_row(event):
+            try:
+                row = chosen(tree)
+                state["id"] = int(row[0])
+
+                for entry, value in zip(
+                    (name, dob, phone, email), row[1:5]
+                ):
+                    entry.delete(0, "end")
+                    entry.insert(0, value)
+            except ValueError:
+                pass
+
+        tree.bind("<<TreeviewSelect>>", select_row)
+
+    action(
+        body, "Search Patients", load, False
+    ).pack(anchor="w", pady=10)
+
+    load()
+
+    buttons = tk.Frame(form, bg=WHITE)
+    buttons.pack(anchor="w", pady=14)
+
+    action(
+        buttons, "Register Patient",
+        lambda: execute(
+            lambda: logic.create_patient(
+                user, name.get(), dob.get(),
+                phone.get(), email.get()
+            ), refresh
+        )
+    ).pack(side="left", padx=(0, 8))
+
+    def update():
+        if state["id"] is None:
+            raise ValueError("Select a patient to update.")
+
+        logic.update_patient(
+            user, state["id"],
+            name.get(), dob.get(),
+            phone.get(), email.get()
+        )
+
+    action(
+        buttons, "Update Selected",
+        lambda: execute(update, refresh), False
+    ).pack(side="left", padx=(0, 8))
+
+    if can_delete:
+        def delete():
+            if state["id"] is None:
+                raise ValueError("Select a patient.")
+
+            if messagebox.askyesno(
+                "Confirm deletion",
+                "Delete this patient record?"
+            ):
+                logic.delete_patient(user, state["id"])
+
+        action(
+            buttons, "Delete Selected",
+            lambda: execute(delete, refresh), False
+        ).pack(side="left")
+
+
+def booking_page(parent, user, logic, refresh, choose_patient):
+    body = panel(parent, "Book a New Appointment")
+
+    patient_box = None
+    patient_map = {}
+
+    if choose_patient:
+        patient_box, patient_map = dropdown(
+            body,
+            "Patient",
+            [
+                (p[0], p[1])
+                for p in logic.patients(user)
+            ]
+        )
+
+    doctor_box, doctor_map = dropdown(
+        body,
+        "Doctor",
+        logic.doctors(user)
+    )
+
+    service_box, service_map = dropdown(
+        body,
+        "Service",
+        [
+            (s[0], s[1])
+            for s in logic.services(user)
+        ]
+    )
+
+    when = field(
+        body,
+        "Appointment date and time (YYYY-MM-DD HH:MM)"
+    )
+
+    
+    def save():
+        patient_id = None
+
+        if choose_patient:
+            selected_patient = patient_box.get()
+
+            if selected_patient not in patient_map:
+                raise ValueError(
+                    "Please select a patient."
+                )
+
+            patient_id = patient_map[selected_patient]
+
+        selected_doctor = doctor_box.get()
+        selected_service = service_box.get()
+
+        if selected_doctor not in doctor_map:
+            raise ValueError(
+                "Please select a doctor."
             )
 
-            canvas.create_text(
-                (left + right) / 2,
-                138 - bar_height,
-                text=str(value),
-                fill=NAVY
+        if selected_service not in service_map:
+            raise ValueError(
+                "Please select a service."
             )
 
-            canvas.create_text(
-                (left + right) / 2,
-                165,
-                text=str(name)[:14],
-                fill=MUTED
+        appointment_time = when.get().strip()
+
+        if not appointment_time:
+            raise ValueError(
+                "Please enter the appointment date and time."
             )
 
-    canvas.bind("<Configure>", draw)
+        logic.book(
+            user,
+            patient_id,
+            doctor_map[selected_doctor],
+            service_map[selected_service],
+            appointment_time
+        )
 
-    return canvas
 
-
-def calendar_overview(parent, appointment_rows):
-    """
-    Display this month's appointments.
-
-    Appointment row format:
-    (ID, Patient, Doctor, Service, Date, Status, ...)
-    """
-
-    today = date.today()
-    year = today.year
-    month = today.month
-
-    counts = {}
-
-    for row in appointment_rows:
-
-        if row[5] == "Booked":
-            appointment_day = str(row[4])[:10]
-
-            counts[appointment_day] = (
-                counts.get(appointment_day, 0) + 1
-            )
-
-    label(
-        parent,
-        today.strftime("%B %Y"),
-        13,
-        True
-    ).pack(anchor="w", pady=8)
-
-    grid = tk.Frame(parent, bg=WHITE)
-    grid.pack(fill="x", pady=10)
-
-    weekdays = [
-        "Mon", "Tue", "Wed", "Thu",
-        "Fri", "Sat", "Sun"
-    ]
-
-    for col, name in enumerate(weekdays):
-        label(
-            grid, name, 9, True, color=MUTED
-        ).grid(row=0, column=col, padx=8, pady=6)
-
-    weeks = calendar.monthcalendar(year, month)
-
-    for row_number, week in enumerate(weeks, start=1):
-
-        for col, day in enumerate(week):
-
-            if day == 0:
-                continue
-
-            key = f"{year:04d}-{month:02d}-{day:02d}"
-            count = counts.get(key, 0)
-
-            display = (
-                f"{day}\n{count} booked"
-                if count else str(day)
-            )
-
-            label(
-                grid,
-                display,
-                9,
-                color=TEAL if count else NAVY,
-                justify="center"
-            ).grid(
-                row=row_number,
-                column=col,
-                padx=8,
-                pady=6
-            )
+    action(
+        body,
+        "Confirm Appointment",
+        lambda: execute(save, refresh)
+    ).pack(anchor="w", pady=20)

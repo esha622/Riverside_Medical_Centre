@@ -1,430 +1,247 @@
-
-from tkinter import ttk, messagebox
+import tkinter as tk
 
 from pages.common import (
-    heading, panel, section, cards,
-    field, button, table, selected_id,
-    action, bar_chart, label
+    title, panel, field, dropdown, action,
+    grid_table, appointment_table, chosen,
+    execute, cards, patient_page
 )
 
 
-def show_admin(parent, user, logic, section_name, refresh):
-    if section_name == "Overview":
+SECTIONS = (
+    "Overview", "Patients", "Staff", "Services",
+    "Appointments", "Reports", "Accounts"
+)
 
-        heading(
-            parent,
-            "Administrator Dashboard",
-            "Overview of Riverside Medical Centre"
-        )
 
-        data = logic.dashboard(user)
+def show_admin(parent, user, logic, page, refresh):
+    title(parent, page, "Administrator · Riverside Medical Centre")
+
+    if page == "Overview":
+        stats = logic.dashboard(user)
 
         cards(parent, [
-            ("Patients", data["patients"]),
-            ("Doctors", data["doctors"]),
-            ("Appointments", data["appointments"]),
-            ("Services", data["services"])
+            ("Patients", stats["patients"]),
+            ("Staff", stats["staff"]),
+            ("Appointments", stats["appointments"]),
+            ("Services", stats["services"])
         ])
 
-        body = section(parent, "Appointment Status")
-
-        for status, count in data["by_status"].items():
-            label(
-                body,
-                f"{status}: {count}"
-            ).pack(anchor="w", pady=4)
-
-        body = section(parent, "Most Requested Services")
-
-        bar_chart(
-            body,
-            data["popular_services"]
+        body = panel(parent, "Recent Appointments")
+        appointment_table(
+            body, logic.visible_appointments(user)[:8]
         )
 
-        return
-    
-    if section_name == "Patients":
-
-        heading(
-            parent,
-            "Patient Management",
-            "Register, search, update and delete patient records"
+    elif page == "Patients":
+        patient_page(
+            parent, user, logic, refresh, can_delete=True
         )
 
-        search_body = section(parent, "Search Patients")
-        search_entry = field(
-            search_body,
-            "Search by name or email"
+    elif page == "Staff":
+        body = panel(parent, "Healthcare Professionals")
+        tree = grid_table(
+            body, ("ID", "Name", "Role", "Specialism"),
+            logic.staff(user)
         )
 
-        results_body = section(
-            parent,
-            "Registered Patients"
+        form = panel(parent, "Add or Update Staff")
+        name = field(form, "Full name")
+
+        role_box, role_map = dropdown(
+            form, "Role",
+            [(r, r) for r in (
+                "Doctor", "Nurse", "Receptionist"
+            )]
         )
+        specialism = field(form, "Specialism")
+        selected_id = {"value": None}
 
-        form = section(parent, "Patient Information")
+        def select_staff(event):
+            try:
+                row = chosen(tree)
+                selected_id["value"] = int(row[0])
+                name.delete(0, "end")
+                name.insert(0, row[1])
+                specialism.delete(0, "end")
+                specialism.insert(0, row[3])
 
-        name = field(form, "Full Name")
-        email = field(form, "Email")
-        phone = field(form, "Phone")
-        dob = field(
-            form,
-            "Date of Birth (YYYY-MM-DD)"
-        )
+                for display, value in role_map.items():
+                    if value == row[2]:
+                        role_box.set(display)
+                        break
+            except ValueError:
+                pass
 
-        selected_patient = {"id": None}
+        tree.bind("<<TreeviewSelect>>", select_staff)
 
-        def load_patients():
+        buttons = tk.Frame(form, bg="white")
+        buttons.pack(anchor="w", pady=12)
 
-            for widget in results_body.winfo_children():
-                widget.destroy()
+        action(
+            buttons, "Add Staff",
+            lambda: execute(
+                lambda: logic.create_staff(
+                    user, name.get(),
+                    role_map[role_box.get()],
+                    specialism.get()
+                ), refresh
+            )
+        ).pack(side="left", padx=(0, 8))
 
-            rows = logic.list_patients(
-                user,
-                search_entry.get()
+        def update_staff():
+            if selected_id["value"] is None:
+                raise ValueError("Select a staff member.")
+
+            logic.update_staff(
+                user, selected_id["value"],
+                name.get(), role_map[role_box.get()],
+                specialism.get()
             )
 
-            tree = table(
-                results_body,
-                (
-                    "ID", "Name", "Email",
-                    "Phone", "Date of Birth"
-                ),
-                rows
-            )
+        action(
+            buttons, "Update Staff",
+            lambda: execute(update_staff, refresh), False
+        ).pack(side="left")
 
-            def select_patient(event=None):
-
-                selection = tree.selection()
-
-                if not selection:
-                    return
-
-                values = tree.item(
-                    selection[0], "values"
-                )
-
-                selected_patient["id"] = int(values[0])
-
-                entries = [name, email, phone, dob]
-
-                for entry, value in zip(
-                    entries, values[1:]
-                ):
-                    entry.delete(0, "end")
-                    entry.insert(0, value)
-
-            tree.bind(
-                "<<TreeviewSelect>>",
-                select_patient
-            )
-
-        button(
-            search_body,
-            "Search",
-            load_patients
-        ).pack(anchor="w", pady=8)
-
-        load_patients()
-
-        def add_patient():
-
-            logic.create_patient(
-                user,
-                name.get(),
-                email.get(),
-                phone.get(),
-                dob.get()
-            )
-
-        def update_patient():
-
-            if selected_patient["id"] is None:
-                raise ValueError(
-                    "Select a patient first."
-                )
-
-            logic.update_patient(
-                user,
-                selected_patient["id"],
-                name.get(),
-                email.get(),
-                phone.get(),
-                dob.get()
-            )
-
-        def delete_patient():
-
-            if selected_patient["id"] is None:
-                raise ValueError(
-                    "Select a patient first."
-                )
-
-            confirmed = messagebox.askyesno(
-                "Confirm Deletion",
-                "Delete this patient record?"
-            )
-
-            if confirmed:
-                logic.delete_patient(
-                    user,
-                    selected_patient["id"]
-                )
-                refresh()
-
-        actions = panel(parent)
-
-        button(
-            actions,
-            "Add Patient",
-            lambda: action(add_patient, refresh),
-            True
-        ).pack(side="left", padx=5)
-
-        button(
-            actions,
-            "Update Patient",
-            lambda: action(update_patient, refresh)
-        ).pack(side="left", padx=5)
-
-        button(
-            actions,
-            "Delete Patient",
-            lambda: action(delete_patient)
-        ).pack(side="left", padx=5)
-
-        return
-
-    if section_name == "Staff":
-
-        heading(
-            parent,
-            "Staff Management",
-            "Manage system accounts and staff access"
+    elif page == "Services":
+        body = panel(parent, "Medical Services")
+        tree = grid_table(
+            body, ("ID", "Service", "Fee (£)"),
+            logic.services(user)
         )
 
-        body = section(parent, "Existing Accounts")
+        form = panel(parent, "Add or Update Service")
+        name = field(form, "Service name")
+        fee = field(form, "Fee (£)")
 
-        table(
-            body,
-            ("ID", "Username", "Name", "Role"),
-            logic.list_users(user)
-        )
+        def fill(event):
+            try:
+                row = chosen(tree)
+                name.delete(0, "end")
+                name.insert(0, row[1])
+                fee.delete(0, "end")
+                fee.insert(0, row[2])
+            except ValueError:
+                pass
 
-        form = section(parent, "Create New Account")
+        tree.bind("<<TreeviewSelect>>", fill)
 
-        username = field(form, "Username")
-        full_name = field(form, "Full Name")
-        password = field(form, "Password")
+        buttons = tk.Frame(form, bg="white")
+        buttons.pack(anchor="w", pady=12)
 
-        label(
-            form, "Select Role"
-        ).pack(anchor="w", pady=(10, 3))
-
-        role = ttk.Combobox(
-            form,
-            values=[
-                "Administrator",
-                "Doctor",
-                "Receptionist",
-                "Patient"
-            ],
-            state="readonly"
-        )
-
-        role.pack(anchor="w")
-        role.set("Doctor")
-
-        label(
-            form,
-            "Patient accounts must also be linked "
-            "to the correct patient profile.",
-            9
-        ).pack(anchor="w", pady=8)
-
-        def create_account():
-
-            logic.create_user(
-                user,
-                username.get(),
-                password.get(),
-                role.get(),
-                full_name.get()
+        action(
+            buttons, "Add Service",
+            lambda: execute(
+                lambda: logic.save_service(
+                    user, name.get(), fee.get()
+                ), refresh
             )
+        ).pack(side="left", padx=(0, 8))
 
-        button(
-            form,
-            "Create Account",
-            lambda: action(create_account, refresh),
-            True
-        ).pack(anchor="w", pady=12)
+        action(
+            buttons, "Update Selected",
+            lambda: execute(
+                lambda: logic.save_service(
+                    user, name.get(), fee.get(),
+                    int(chosen(tree)[0])
+                ), refresh
+            ), False
+        ).pack(side="left")
 
-        return
-    
-    if section_name == "Services":
-
-        heading(
-            parent,
-            "Medical Services",
-            "Manage services and appointment durations"
+    elif page == "Appointments":
+        body = panel(parent, "All Appointments")
+        tree = appointment_table(
+            body, logic.visible_appointments(user)
         )
 
-        body = section(parent, "Available Services")
-
-        tree = table(
-            body,
-            ("ID", "Service", "Duration (Minutes)"),
-            logic.list_services(user)
-        )
-
-        form = section(parent, "Service Information")
-
-        service_name = field(
-            form,
-            "Service Name"
-        )
-
-        duration = field(
-            form,
-            "Duration in Minutes"
-        )
-
-        def fill_service(event=None):
-
-            selection = tree.selection()
-
-            if not selection:
-                return
-
-            values = tree.item(
-                selection[0], "values"
-            )
-
-            service_name.delete(0, "end")
-            service_name.insert(0, values[1])
-
-            duration.delete(0, "end")
-            duration.insert(0, values[2])
-
-        tree.bind(
-            "<<TreeviewSelect>>",
-            fill_service
-        )
-
-        def add_service():
-
-            logic.add_service(
-                user,
-                service_name.get(),
-                duration.get()
-            )
-
-        def update_service():
-
-            logic.update_service(
-                user,
-                selected_id(tree),
-                service_name.get(),
-                duration.get()
-            )
-
-        actions = panel(parent)
-
-        button(
-            actions,
-            "Add Service",
-            lambda: action(add_service, refresh),
-            True
-        ).pack(side="left", padx=5)
-
-        button(
-            actions,
-            "Update Service",
-            lambda: action(update_service, refresh)
-        ).pack(side="left", padx=5)
-
-        return
-
-    if section_name == "Appointments":
-
-        heading(
-            parent,
-            "Appointment Management",
-            "Monitor all appointments in the centre"
-        )
-
-        body = section(parent, "All Appointments")
-
-        rows = [
-            record[:6]
-            for record in logic.list_appointments(user)
-        ]
-
-        tree = table(
-            body,
-            (
-                "ID", "Patient", "Doctor",
-                "Service", "Date and Time", "Status"
-            ),
-            rows
-        )
-
-        def cancel_appointment():
-
-            logic.cancel(
-                user,
-                selected_id(tree)
-            )
-
-        button(
-            body,
-            "Cancel Selected Appointment",
-            lambda: action(cancel_appointment, refresh)
+        action(
+            body, "Cancel Selected Appointment",
+            lambda: execute(
+                lambda: logic.cancel(
+                    user, int(chosen(tree)[0])
+                ), refresh
+            ), False
         ).pack(anchor="w", pady=10)
 
-        return
-
-    # ----------------------------------------
-    # 6. REPORTS
-    # ----------------------------------------
-
-    if section_name == "Reports":
-
-        heading(
-            parent,
-            "Operational Reports",
-            "SQL-based summaries for management decisions"
-        )
-
-        data = logic.dashboard(user)
+    elif page == "Reports":
+        stats = logic.dashboard(user)
 
         cards(parent, [
-            ("Appointments", data["appointments"]),
-            ("Patients", data["patients"]),
-            ("Doctors", data["doctors"])
+            ("Patients", stats["patients"]),
+            ("Staff", stats["staff"]),
+            ("Appointments", stats["appointments"])
         ])
 
-        body = section(
-            parent,
-            "Appointments by Status"
+        body = panel(parent, "Appointments by Status")
+        grid_table(
+            body, ("Status", "Count"),
+            stats["status"], height=5
         )
 
-        table(
+        body = panel(parent, "Most Booked Services")
+        grid_table(
+            body, ("Service", "Bookings"),
+            stats["popular"], height=6
+        )
+
+        body = panel(parent, "Services with More Than One Booking")
+        grid_table(
+            body, ("Service", "Bookings"),
+            stats["repeated"], height=5
+        )
+
+        body = panel(parent, "Service Fee Statistics")
+        grid_table(
+            body, ("MIN", "MAX", "AVG", "SUM"),
+            [tuple(
+                round(value, 2) if value is not None else 0
+                for value in stats["fees"]
+            )],
+            height=2
+        )
+
+        body = panel(parent, "SQLite Query Plan")
+        plan_rows = [
+            (str(row[3]),)
+            for row in logic.performance_plan(user)
+        ]
+        grid_table(
+            body, ("Query plan detail",),
+            plan_rows, height=4
+        )
+
+    elif page == "Accounts":
+        body = panel(parent, "User Accounts")
+        grid_table(
             body,
-            ("Status", "Total"),
-            list(data["by_status"].items()),
-            height=5
+            ("ID", "Username", "Name",
+             "Role", "Patient ID", "Staff ID"),
+            logic.accounts(user)
         )
 
-        body = section(
-            parent,
-            "Services Ranked by Bookings"
+        form = panel(parent, "Create User Account")
+        username = field(form, "Username")
+        password = field(form, "Password")
+        name = field(form, "Display name")
+
+        role_box, role_map = dropdown(
+            form, "Account role",
+            [(r, r) for r in (
+                "Administrator", "Doctor",
+                "Receptionist", "Patient"
+            )]
         )
 
-        table(
-            body,
-            ("Medical Service", "Bookings"),
-            data["popular_services"],
-            height=7
+        linked = field(
+            form, "Patient ID or Doctor Staff ID (if applicable)"
         )
-        return
+
+        action(
+            form, "Create Account",
+            lambda: execute(
+                lambda: logic.create_account(
+                    user, username.get(), password.get(),
+                    name.get(), role_map[role_box.get()],
+                    linked.get().strip()
+                ), refresh
+            )
+        ).pack(anchor="w", pady=14)
