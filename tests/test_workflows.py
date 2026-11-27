@@ -7,7 +7,7 @@ from sqlalchemy.orm import sessionmaker
 from database import Base
 from datalayer import ClinicDAL
 from logic import ClinicLogic
-from security import hash_password, verify_password
+from logic import hash_password, verify_password
 
 
 @pytest.fixture

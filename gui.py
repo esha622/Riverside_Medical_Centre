@@ -1,604 +1,481 @@
-
 import tkinter as tk
 from tkinter import ttk, messagebox
-from datetime import datetime
+from datetime import date
+import traceback
 
 from pages import admin, doctor, receptionist, patient
 
-BG = "#F3F6FB"
-WHITE = "#FFFFFF"
-NAVY = "#111B30"
-NAVY_LIGHT = "#1D2B43"
-BLUE = "#3478F6"
-TEAL = "#0D9488"
-TEXT = "#17243B"
-MUTED = "#738198"
-BORDER = "#E1E8F0"
+from pages.design import (
+    configure_theme,
+    draw_icon,
+    BG, WHITE, NAVY, TEXT,
+    MUTED, TEAL, TEAL_LIGHT,
+    BORDER, FONT
+)
 
-ROUTES = {
-    "Administrator": (admin.SECTIONS, admin.show_admin),
-    "Doctor": (doctor.SECTIONS, doctor.show_doctor),
+from pages.common import button
+
+
+PAGES = {
+    "Administrator": (
+        admin.SECTIONS,
+        admin.show_admin
+    ),
+
+    "Doctor": (
+        doctor.SECTIONS,
+        doctor.show_doctor
+    ),
+
     "Receptionist": (
         receptionist.SECTIONS,
         receptionist.show_receptionist
     ),
-    "Patient": (patient.SECTIONS, patient.show_patient)
+
+    "Patient": (
+        patient.SECTIONS,
+        patient.show_patient
+    )
+}
+
+
+ICONS = {
+    "Overview": "dashboard",
+    "Patients": "patients",
+    "My Patients": "patients",
+    "Staff": "staff",
+    "Services": "services",
+    "Appointments": "calendar",
+    "My Appointments": "calendar",
+    "Manage Appointments": "calendar",
+    "Book Appointment": "add",
+    "Reports": "reports",
+    "Accounts": "accounts",
+    "Consultation Records": "records",
+    "My Records": "records"
 }
 
 
 class RiversideGUI:
 
     def __init__(self, root, logic):
+
         self.root = root
         self.logic = logic
-        self.user = None
-        self.current_page = "Overview"
 
-        self.root.title("Riverside Medical Centre")
-        self.root.geometry("1350x850")
-        self.root.minsize(1000, 680)
+        self.user = None
+        self.section = "Overview"
+
+        self.root.title(
+            "Riverside Medical Centre"
+        )
+
+        screen_width = root.winfo_screenwidth()
+        screen_height = root.winfo_screenheight()
+
+        width = min(1350, screen_width - 60)
+        height = min(850, screen_height - 100)
+
+        self.root.geometry(
+            f"{width}x{height}"
+        )
+
+        self.root.minsize(950, 620)
         self.root.configure(bg=BG)
 
-        self.configure_styles()
-        self.login_screen()
+        configure_theme(root)
 
-    def configure_styles(self):
-        style = ttk.Style()
-
-        style.configure(
-            "Treeview",
-            rowheight=38,
-            font=("Helvetica", 10),
-            background=WHITE,
-            fieldbackground=WHITE,
-            foreground=TEXT,
-            borderwidth=0
-        )
-
-        style.configure(
-            "Treeview.Heading",
-            font=("Helvetica", 10, "bold"),
-            padding=12
-        )
-
-        style.map(
-            "Treeview",
-            background=[("selected", "#DDEAFE")],
-            foreground=[("selected", NAVY)]
-        )
-
-        style.configure(
-            "Riverside.TCombobox",
-            padding=8,
-            font=("Helvetica", 11)
-        )
+        self.show_login()
 
     def clear(self):
+
+        self.root.unbind_all("<MouseWheel>")
+        self.root.unbind_all("<Button-4>")
+        self.root.unbind_all("<Button-5>")
+
         for widget in self.root.winfo_children():
             widget.destroy()
 
-    def label(
-        self, parent, text, size=11,
-        color=TEXT, bold=False, background=WHITE
-    ):
-        return tk.Label(
-            parent,
-            text=text,
-            bg=background,
-            fg=color,
-            font=(
-                "Helvetica",
-                size,
-                "bold" if bold else "normal"
-            ),
-            anchor="w"
-        )
+    def show_login(self):
 
-    # ==========================================
-    # WELCOME / LOGIN SCREEN
-    # ==========================================
-
-    def login_screen(self):
         self.user = None
+
         self.clear()
 
-        outer = tk.Frame(self.root, bg=BG)
-        outer.pack(
-            fill="both",
-            expand=True,
-            padx=35,
-            pady=35
+        outer = tk.Frame(
+            self.root,
+            bg=BG
         )
 
-        container = tk.Frame(
+        outer.pack(
+            fill="both",
+            expand=True
+        )
+
+        card = tk.Frame(
             outer,
             bg=WHITE,
             highlightbackground=BORDER,
             highlightthickness=1
         )
-        container.pack(fill="both", expand=True)
 
-        # LEFT BRANDING AREA
-        left = tk.Frame(
-            container,
-            bg=NAVY,
-            width=450
-        )
-        left.pack(side="left", fill="both")
-        left.pack_propagate(False)
-
-        brand = tk.Frame(left, bg=NAVY)
-        brand.pack(
-            anchor="w",
-            padx=45,
-            pady=(48, 0)
-        )
-
-        self.label(
-            brand,
-            "✚  RIVERSIDE",
-            24,
-            WHITE,
-            True,
-            NAVY
-        ).pack(anchor="w")
-
-        self.label(
-            brand,
-            "MEDICAL CENTRE",
-            11,
-            "#83D8D0",
-            True,
-            NAVY
-        ).pack(
-            anchor="w",
-            padx=47,
-            pady=(5, 0)
-        )
-
-        welcome = tk.Frame(left, bg=NAVY)
-        welcome.pack(
-            fill="x",
-            padx=45,
-            pady=(115, 0)
-        )
-
-        tk.Label(
-            welcome,
-            text="Better care.\nBetter connected.",
-            font=("Helvetica", 30, "bold"),
-            fg=WHITE,
-            bg=NAVY,
-            justify="left",
-            anchor="w"
-        ).pack(anchor="w")
-
-        tk.Label(
-            welcome,
-            text=(
-                "A simpler way to manage care,\n"
-                "appointments and patient information."
-            ),
-            font=("Helvetica", 12),
-            fg="#AFBED1",
-            bg=NAVY,
-            justify="left",
-            anchor="w"
-        ).pack(anchor="w", pady=(22, 0))
-
-        # Simple visual decoration
-        accent = tk.Frame(
-            welcome,
-            bg=TEAL,
-            height=5,
-            width=75
-        )
-        accent.pack(
-            anchor="w",
-            pady=(35, 0)
-        )
-        accent.pack_propagate(False)
-
-        self.label(
-            left,
-            "RIVERSIDE  /  HEALTHCARE PORTAL",
-            9,
-            "#9EB2C8",
-            True,
-            NAVY
-        ).pack(
-            side="bottom",
-            anchor="w",
-            padx=45,
-            pady=38
-        )
-
-        # RIGHT LOGIN AREA
-        right = tk.Frame(container, bg=WHITE)
-        right.pack(
-            side="left",
-            fill="both",
-            expand=True
-        )
-
-        form = tk.Frame(right, bg=WHITE)
-        form.place(
+        card.place(
             relx=0.5,
-            rely=0.49,
+            rely=0.5,
             anchor="center",
-            relwidth=0.72
+            width=470,
+            height=520
         )
 
-        self.label(
+        logo = tk.Canvas(
+            card,
+            width=62,
+            height=62,
+            bg=WHITE,
+            highlightthickness=0
+        )
+
+        logo.pack(pady=(30, 12))
+
+        logo.create_oval(
+            1, 1, 61, 61,
+            fill=TEAL_LIGHT,
+            outline=""
+        )
+
+        logo.create_rectangle(
+            26, 13, 36, 49,
+            fill=TEAL,
+            outline=""
+        )
+
+        logo.create_rectangle(
+            13, 26, 49, 36,
+            fill=TEAL,
+            outline=""
+        )
+
+        tk.Label(
+            card,
+            text="Riverside",
+            bg=WHITE,
+            fg=NAVY,
+            font=(FONT, 27, "bold")
+        ).pack()
+
+        tk.Label(
+            card,
+            text="MEDICAL CENTRE",
+            bg=WHITE,
+            fg=TEAL,
+            font=(FONT, 11, "bold")
+        ).pack()
+
+        tk.Label(
+            card,
+            text="Sign in to your account",
+            bg=WHITE,
+            fg=MUTED,
+            font=(FONT, 12)
+        ).pack(pady=(15, 20))
+
+        form = tk.Frame(card, bg=WHITE)
+        form.pack(fill="x", padx=48)
+
+        tk.Label(
             form,
-            "Welcome back",
-            29,
-            NAVY,
-            True
+            text="Username",
+            bg=WHITE,
+            fg=TEXT,
+            font=(FONT, 10, "bold")
         ).pack(anchor="w")
 
-        self.label(
-            form,
-            "Please sign in to continue.",
-            12,
-            MUTED
-        ).pack(
-            anchor="w",
-            pady=(10, 38)
-        )
+        username = ttk.Entry(form)
+        username.pack(fill="x", pady=(5, 15))
 
-        # Username
-        self.label(
+        tk.Label(
             form,
-            "Username",
-            11,
-            TEXT,
-            True
-        ).pack(anchor="w", pady=(0, 8))
-
-        username = tk.Entry(
-            form,
-            font=("Helvetica", 12),
-            bg="#F8FAFD",
+            text="Password",
+            bg=WHITE,
             fg=TEXT,
-            relief="flat",
-            borderwidth=0,
-            highlightthickness=1,
-            highlightbackground=BORDER,
-            highlightcolor=BLUE,
-            insertbackground=TEXT
-        )
-        username.pack(
-            fill="x",
-            ipady=14
-        )
+            font=(FONT, 10, "bold")
+        ).pack(anchor="w")
 
-        # Password
-        self.label(
+        password = ttk.Entry(
             form,
-            "Password",
-            11,
-            TEXT,
-            True
-        ).pack(
-            anchor="w",
-            pady=(25, 8)
-        )
-
-        password_frame = tk.Frame(
-            form,
-            bg="#F8FAFD",
-            highlightbackground=BORDER,
-            highlightthickness=1
-        )
-        password_frame.pack(fill="x")
-
-        password = tk.Entry(
-            password_frame,
-            show="•",
-            font=("Helvetica", 12),
-            bg="#F8FAFD",
-            fg=TEXT,
-            relief="flat",
-            borderwidth=0,
-            highlightthickness=0,
-            insertbackground=TEXT
+            show="•"
         )
 
         password.pack(
-            side="left",
             fill="x",
-            expand=True,
-            padx=(14, 6),
-            ipady=14
+            pady=(5, 8)
         )
 
         visible = tk.BooleanVar(value=False)
 
-        def toggle_password():
-            visible.set(not visible.get())
-            password.configure(
+        ttk.Checkbutton(
+            form,
+            text="Show password",
+            variable=visible,
+            command=lambda: password.configure(
                 show="" if visible.get() else "•"
             )
-            show_button.configure(
-                text="Hide" if visible.get() else "Show"
-            )
+        ).pack(anchor="w")
 
-        show_button = tk.Label(
-            password_frame,
-            text="Show",
-            bg="#F8FAFD",
-            fg=BLUE,
-            cursor="hand2",
-            font=("Helvetica", 10, "bold"),
-            padx=14
-        )
-        show_button.pack(side="right")
-        show_button.bind(
-            "<Button-1>",
-            lambda event: toggle_password()
-        )
-
-        error_text = tk.StringVar(value="")
-
-        tk.Label(
+        error_label = tk.Label(
             form,
-            textvariable=error_text,
+            text="",
             bg=WHITE,
-            fg="#DC2626",
-            font=("Helvetica", 10),
-            anchor="w"
-        ).pack(
-            fill="x",
-            pady=(13, 0)
+            fg="#B91C1C",
+            wraplength=350
         )
+
+        error_label.pack(pady=5)
 
         def sign_in(event=None):
-            entered_username = username.get().strip()
-            entered_password = password.get()
-
-            if not entered_username or not entered_password:
-                error_text.set(
-                    "Please enter your username and password."
-                )
-                return
 
             try:
-                account = self.logic.login(
-                    entered_username,
-                    entered_password
+
+                if not username.get().strip():
+                    raise ValueError(
+                        "Enter your username."
+                    )
+
+                if not password.get():
+                    raise ValueError(
+                        "Enter your password."
+                    )
+
+                self.user = self.logic.login(
+                    username.get().strip(),
+                    password.get()
                 )
 
-                if account["role"] not in ROUTES:
-                    raise ValueError("Unsupported role.")
+                self.section = "Overview"
 
-                self.user = account
-                self.current_page = "Overview"
-                self.dashboard()
+                self.show_dashboard()
 
-            except (ValueError, PermissionError):
-                error_text.set(
-                    "Invalid username or password."
+            except (ValueError, PermissionError) as error:
+
+                error_label.configure(
+                    text=str(error)
                 )
 
-        # Canvas-based button for consistent macOS styling
-        login_button = tk.Canvas(
+        button(
             form,
-            height=54,
-            bg=WHITE,
-            highlightthickness=0,
-            cursor="hand2"
-        )
-        login_button.pack(
-            fill="x",
-            pady=(24, 0)
-        )
-
-        def draw_login_button(color):
-            login_button.delete("all")
-            width = max(
-                login_button.winfo_width(), 100
-            )
-
-            login_button.create_rectangle(
-                0, 0, width, 54,
-                fill=color,
-                outline=color
-            )
-
-            login_button.create_text(
-                width / 2,
-                27,
-                text="Sign In   →",
-                fill=WHITE,
-                font=("Helvetica", 13, "bold")
-            )
-
-        login_button.bind(
-            "<Configure>",
-            lambda event: draw_login_button(BLUE)
-        )
-        login_button.bind(
-            "<Enter>",
-            lambda event: draw_login_button("#245ED6")
-        )
-        login_button.bind(
-            "<Leave>",
-            lambda event: draw_login_button(BLUE)
-        )
-        login_button.bind(
-            "<Button-1>",
+            "Sign in",
             sign_in
-        )
+        ).pack(fill="x", pady=(5, 0))
 
         username.bind("<Return>", sign_in)
         password.bind("<Return>", sign_in)
 
-        self.label(
-            form,
-            "Authorised access only",
-            10,
-            MUTED
-        ).pack(pady=(27, 0))
-
         username.focus_set()
 
-    # ==========================================
-    # ROLE-BASED DASHBOARD
-    # ==========================================
+    def navigate(self, page):
 
-    def dashboard(self):
+        self.section = page
+        self.show_dashboard()
+
+    def navigation_item(self, parent, title):
+
+        active = title == self.section
+
+        background = (
+            TEAL_LIGHT if active else WHITE
+        )
+
+        foreground = (
+            TEAL if active else MUTED
+        )
+
+        item = tk.Frame(
+            parent,
+            bg=background,
+            cursor="hand2"
+        )
+
+        item.pack(
+            fill="x",
+            padx=12,
+            pady=3
+        )
+
+        indicator = tk.Frame(
+            item,
+            width=3,
+            bg=TEAL if active else background
+        )
+
+        indicator.pack(
+            side="left",
+            fill="y"
+        )
+
+        icon = draw_icon(
+            item,
+            ICONS.get(title, "dashboard"),
+            foreground,
+            background
+        )
+
+        icon.pack(
+            side="left",
+            padx=(12, 8),
+            pady=10
+        )
+
+        label = tk.Label(
+            item,
+            text=title,
+            bg=background,
+            fg=foreground,
+            font=(
+                FONT,
+                11,
+                "bold" if active else "normal"
+            ),
+            cursor="hand2"
+        )
+
+        label.pack(side="left")
+
+        def open_page(event=None):
+            self.navigate(title)
+
+        for widget in (
+            item, icon, label, indicator
+        ):
+
+            widget.bind(
+                "<Button-1>",
+                open_page
+            )
+
+    def show_dashboard(self):
+
         if not self.user:
-            self.login_screen()
+
+            self.show_login()
             return
 
         self.clear()
 
-        sections, renderer = ROUTES[self.user["role"]]
+        sections, renderer = PAGES[
+            self.user["role"]
+        ]
 
-        if self.current_page not in sections:
-            self.current_page = sections[0]
+        if self.section not in sections:
+            self.section = "Overview"
 
-        # Sidebar
         sidebar = tk.Frame(
             self.root,
-            bg=NAVY,
-            width=255
+            bg=WHITE,
+            width=225,
+            highlightbackground=BORDER,
+            highlightthickness=1
         )
-        sidebar.pack(side="left", fill="y")
+
+        sidebar.pack(
+            side="left",
+            fill="y"
+        )
+
         sidebar.pack_propagate(False)
 
-        self.label(
+        brand = tk.Frame(sidebar, bg=WHITE)
+        brand.pack(fill="x", padx=20, pady=25)
+
+        draw_icon(
+            brand,
+            "services",
+            TEAL
+        ).pack(side="left")
+
+        tk.Label(
+            brand,
+            text="Riverside",
+            bg=WHITE,
+            fg=NAVY,
+            font=(FONT, 19, "bold")
+        ).pack(side="left", padx=6)
+
+        tk.Label(
             sidebar,
-            "✚  RIVERSIDE",
-            19,
-            WHITE,
-            True,
-            NAVY
+            text=self.user["role"].upper(),
+            bg=WHITE,
+            fg=MUTED,
+            font=(FONT, 9, "bold")
         ).pack(
             anchor="w",
             padx=24,
-            pady=(35, 6)
+            pady=(0, 15)
         )
 
-        self.label(
-            sidebar,
-            "MEDICAL CENTRE",
-            9,
-            "#83D8D0",
-            True,
-            NAVY
-        ).pack(
-            anchor="w",
-            padx=60
-        )
+        for title in sections:
 
-        self.label(
-            sidebar,
-            self.user["role"].upper(),
-            10,
-            "#91A7BE",
-            True,
-            NAVY
-        ).pack(
-            anchor="w",
-            padx=24,
-            pady=(48, 18)
-        )
-
-        icons = {
-            "Overview": "▦",
-            "Patients": "♙",
-            "Appointments": "▤",
-            "My Appointments": "▤",
-            "Manage Appointments": "▤",
-            "Book Appointment": "+",
-            "Doctor Schedule": "◷",
-            "Consultations": "✚",
-            "My Records": "▣",
-            "Staff": "♙",
-            "Services": "◇",
-            "Reports": "▥",
-            "Accounts": "⚙"
-        }
-
-        for section in sections:
-            selected = section == self.current_page
-
-            nav = tk.Label(
+            self.navigation_item(
                 sidebar,
-                text=(
-                    f"  {icons.get(section, '•')}   "
-                    f"{section}"
-                ),
-                bg=BLUE if selected else NAVY,
-                fg=WHITE if selected else "#C0CDDE",
-                font=(
-                    "Helvetica",
-                    11,
-                    "bold" if selected else "normal"
-                ),
-                anchor="w",
-                cursor="hand2",
-                pady=14
-            )
-            nav.pack(
-                fill="x",
-                padx=14,
-                pady=3
+                title
             )
 
-            nav.bind(
-                "<Button-1>",
-                lambda event, page=section:
-                    self.open_page(page)
-            )
-
-        # User and logout area
-        logout_area = tk.Frame(
+        profile = tk.Frame(
             sidebar,
-            bg=NAVY
+            bg=BG,
+            padx=12,
+            pady=12
         )
-        logout_area.pack(
+
+        profile.pack(
             side="bottom",
             fill="x",
-            padx=16,
-            pady=24
+            padx=12,
+            pady=15
         )
 
-        self.label(
-            logout_area,
-            self.user["name"],
-            10,
-            WHITE,
-            True,
-            NAVY
-        ).pack(
-            anchor="w",
-            padx=8,
-            pady=(0, 14)
+        initials = "".join(
+            word[0].upper()
+            for word in self.user["name"].split()[:2]
         )
 
-        logout = tk.Label(
-            logout_area,
-            text="↪   Sign Out",
-            bg=NAVY_LIGHT,
-            fg=WHITE,
-            font=("Helvetica", 11, "bold"),
-            cursor="hand2",
-            pady=13
-        )
-        logout.pack(fill="x")
-        logout.bind(
-            "<Button-1>",
-            lambda event: self.login_screen()
-        )
+        tk.Label(
+            profile,
+            text=initials,
+            bg=TEAL_LIGHT,
+            fg=TEAL,
+            font=(FONT, 15, "bold"),
+            padx=12,
+            pady=8
+        ).pack(anchor="w")
 
-        # Main content area
+        tk.Label(
+            profile,
+            text=self.user["name"],
+            bg=BG,
+            fg=NAVY,
+            wraplength=175,
+            font=(FONT, 10, "bold")
+        ).pack(anchor="w", pady=(8, 3))
+
+        tk.Label(
+            profile,
+            text=self.user["role"],
+            bg=BG,
+            fg=MUTED
+        ).pack(anchor="w")
+
+        button(
+            profile,
+            "Sign out",
+            self.show_login,
+            False
+        ).pack(fill="x", pady=(12, 0))
+
         main = tk.Frame(
             self.root,
             bg=BG
         )
+
         main.pack(
             side="left",
             fill="both",
@@ -608,35 +485,30 @@ class RiversideGUI:
         header = tk.Frame(
             main,
             bg=WHITE,
-            height=78
+            height=58
         )
+
         header.pack(fill="x")
         header.pack_propagate(False)
 
-        self.label(
+        tk.Label(
             header,
-            self.current_page,
-            17,
-            NAVY,
-            True
-        ).pack(
-            side="left",
-            padx=32,
-            pady=23
-        )
+            text="Riverside Medical Centre",
+            bg=WHITE,
+            fg=NAVY,
+            font=(FONT, 12, "bold")
+        ).pack(side="left", padx=24)
 
-        self.label(
+        tk.Label(
             header,
-            datetime.now().strftime("%d %B %Y")
-            + "    •    " + self.user["name"],
-            10,
-            MUTED
-        ).pack(
-            side="right",
-            padx=32
-        )
+            text=date.today().strftime(
+                "%A, %d %B %Y"
+            ),
+            bg=WHITE,
+            fg=MUTED,
+            font=(FONT, 10)
+        ).pack(side="right", padx=24)
 
-        # Scrollable dashboard
         canvas = tk.Canvas(
             main,
             bg=BG,
@@ -648,60 +520,112 @@ class RiversideGUI:
             orient="vertical",
             command=canvas.yview
         )
-        canvas.configure(
-            yscrollcommand=scrollbar.set
-        )
 
         scrollbar.pack(
             side="right",
             fill="y"
         )
+
         canvas.pack(
             side="left",
             fill="both",
             expand=True
         )
 
-        content = tk.Frame(
-            canvas,
-            bg=BG
+        canvas.configure(
+            yscrollcommand=scrollbar.set
         )
 
+        content = tk.Frame(canvas, bg=BG)
+
+        content.navigate = self.navigate
+
         window = canvas.create_window(
-            (30, 28),
+            (22, 20),
             window=content,
             anchor="nw"
         )
 
+        def resize(event):
+
+            canvas.itemconfigure(
+                window,
+                width=max(300, event.width - 44)
+            )
+
+        def update_scroll(event=None):
+
+            canvas.configure(
+                scrollregion=canvas.bbox("all")
+            )
+
         canvas.bind(
             "<Configure>",
-            lambda event: canvas.itemconfigure(
-                window,
-                width=max(450, event.width - 60)
-            )
+            resize
         )
 
         content.bind(
             "<Configure>",
-            lambda event: canvas.configure(
-                scrollregion=canvas.bbox("all")
+            update_scroll
+        )
+
+        def mouse_scroll(event):
+
+            if getattr(event, "num", None) == 4:
+                direction = -1
+
+            elif getattr(event, "num", None) == 5:
+                direction = 1
+
+            else:
+
+                if not event.delta:
+                    return
+
+                direction = (
+                    -1 if event.delta > 0 else 1
+                )
+
+            canvas.yview_scroll(
+                direction,
+                "units"
             )
+
+        canvas.bind_all(
+            "<MouseWheel>",
+            mouse_scroll
+        )
+
+        canvas.bind_all(
+            "<Button-4>",
+            mouse_scroll
+        )
+
+        canvas.bind_all(
+            "<Button-5>",
+            mouse_scroll
         )
 
         try:
+
             renderer(
                 content,
                 self.user,
                 self.logic,
-                self.current_page,
-                self.dashboard
-            )
-        except Exception as error:
-            messagebox.showerror(
-                "Dashboard Error",
-                str(error)
+                self.section,
+                self.show_dashboard
             )
 
-    def open_page(self, page):
-        self.current_page = page
-        self.dashboard()
+        except Exception as error:
+
+            traceback.print_exc()
+
+            tk.Label(
+                content,
+                text=f"Unable to load page: {error}",
+                bg=BG,
+                fg="#B91C1C",
+                wraplength=650
+            ).pack(anchor="w", pady=20)
+
+        canvas.yview_moveto(0)

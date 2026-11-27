@@ -27,9 +27,7 @@ def hash_password(password):
         iterations
     )
 
-    return (
-        f"{iterations}${salt.hex()}${hashed.hex()}"
-    )
+    return f"{iterations}${salt.hex()}${hashed.hex()}"
 
 
 def verify_password(password, stored_hash):
@@ -54,17 +52,19 @@ def verify_password(password, stored_hash):
 
     except (ValueError, AttributeError, TypeError):
         return False
+
 class ClinicLogic:
 
     def __init__(self, dal):
         """
-        Connect business logic to the data access layer.
+        Connect the business logic to the data access layer.
         """
+
         self.dal = dal
 
     def login(self, username, password):
         """
-        Authenticate a user using the database.
+        Authenticate a user using database records.
         """
 
         account = self.dal.get_user(username.strip())
@@ -88,7 +88,8 @@ class ClinicLogic:
 
     def require(self, user, allowed_roles):
         """
-        Check whether the logged-in user has permission.
+        Check whether the logged-in user has permission
+        to perform an operation.
         """
 
         if not user or "id" not in user:
@@ -108,7 +109,7 @@ class ClinicLogic:
 
     def validate_patient(self, name, dob, phone, email):
         """
-        Validate patient details before saving.
+        Validate patient information before saving it.
         """
 
         parts = name.strip().split(maxsplit=1)
@@ -123,7 +124,8 @@ class ClinicLogic:
 
         try:
             birth_date = datetime.strptime(
-                dob.strip(), "%Y-%m-%d"
+                dob.strip(),
+                "%Y-%m-%d"
             ).date()
 
         except ValueError:
@@ -136,17 +138,28 @@ class ClinicLogic:
                 "Date of birth cannot be in the future."
             )
 
+        phone = phone.strip()
+
         if not re.fullmatch(
             r"[+\d\s()\-]{7,22}",
-            phone.strip()
+            phone
         ):
             raise ValueError(
                 "Please enter a valid phone number."
             )
 
+        digits = re.sub(r"\D", "", phone)
+
+        if not 7 <= len(digits) <= 15:
+            raise ValueError(
+                "Phone number must contain 7 to 15 digits."
+            )
+
+        email = email.strip().lower()
+
         if not re.fullmatch(
             r"[^\s@]+@[^\s@]+\.[^\s@]+",
-            email.strip()
+            email
         ):
             raise ValueError(
                 "Please enter a valid email address."
@@ -155,14 +168,14 @@ class ClinicLogic:
         return (
             first_name,
             last_name,
-            dob.strip(),
-            phone.strip(),
-            email.strip().lower()
+            birth_date.strftime("%Y-%m-%d"),
+            phone,
+            email
         )
 
     def patients(self, user, search=""):
         """
-        Retrieve patients according to user permissions.
+        Retrieve patient records according to user permissions.
         """
 
         account = self.require(
@@ -172,7 +185,8 @@ class ClinicLogic:
 
         records = self.dal.patients(search)
 
-        # Doctors can only see patients assigned to them.
+        # Doctors can only see their assigned patients.
+
         if account.role == "Doctor":
 
             if account.staff_id is None:
@@ -205,6 +219,20 @@ class ClinicLogic:
             for patient in records
         ]
 
+    def list_patients(self, user, search=""):
+        """
+        Compatibility method for dashboard pages.
+        """
+
+        return self.patients(user, search)
+
+    def search_patients(self, user, search=""):
+        """
+        Search authorised patient records.
+        """
+
+        return self.patients(user, search)
+
     def create_patient(self, user, name, dob, phone, email):
         """
         Register a new patient.
@@ -216,7 +244,10 @@ class ClinicLogic:
         )
 
         details = self.validate_patient(
-            name, dob, phone, email
+            name,
+            dob,
+            phone,
+            email
         )
 
         try:
@@ -227,11 +258,30 @@ class ClinicLogic:
                 "A patient with this phone or email already exists."
             )
 
+    def add_patient(self, user, name, dob, phone, email):
+        """
+        Compatibility method for patient registration.
+        """
+
+        return self.create_patient(
+            user,
+            name,
+            dob,
+            phone,
+            email
+        )
+
     def update_patient(
-        self, user, patient_id, name, dob, phone, email
+        self,
+        user,
+        patient_id,
+        name,
+        dob,
+        phone,
+        email
     ):
         """
-        Update an existing patient.
+        Update an existing patient record.
         """
 
         self.require(
@@ -239,13 +289,22 @@ class ClinicLogic:
             ("Administrator", "Receptionist")
         )
 
+        patient_id = int(patient_id)
+
+        if self.dal.patient(patient_id) is None:
+            raise ValueError("Patient not found.")
+
         details = self.validate_patient(
-            name, dob, phone, email
+            name,
+            dob,
+            phone,
+            email
         )
 
         try:
             return self.dal.update_patient(
-                patient_id, *details
+                patient_id,
+                *details
             )
 
         except IntegrityError:
@@ -255,16 +314,42 @@ class ClinicLogic:
 
     def delete_patient(self, user, patient_id):
         """
-        Delete a patient only if no linked history exists.
+        Delete a patient only when linked records permit it.
         """
 
         self.require(user, ("Administrator",))
 
-        self.dal.delete_patient(patient_id)
+        patient_id = int(patient_id)
+
+        if self.dal.patient(patient_id) is None:
+            raise ValueError("Patient not found.")
+
+        appointments = self.dal.appointments(
+            patient_id=patient_id
+        )
+
+        if appointments:
+            raise ValueError(
+                "Cannot delete a patient with appointment history."
+            )
+
+        try:
+            return self.dal.delete_patient(patient_id)
+
+        except IntegrityError:
+            raise ValueError(
+                "Cannot delete this patient because "
+                "other records are linked to the patient."
+            )
+
+    # ======================================================
+    # HEALTHCARE PROFESSIONAL MANAGEMENT
+    # ======================================================
 
     def staff(self, user):
         """
         Retrieve healthcare professionals.
+        Administrator access only.
         """
 
         self.require(user, ("Administrator",))
@@ -279,9 +364,16 @@ class ClinicLogic:
             for member in self.dal.staff()
         ]
 
+    def list_staff(self, user):
+        """
+        Compatibility method for the staff dashboard.
+        """
+
+        return self.staff(user)
+
     def doctors(self, user):
         """
-        Retrieve doctors for appointment booking.
+        Retrieve doctors available for appointment booking.
         """
 
         self.require(
@@ -303,11 +395,22 @@ class ClinicLogic:
             if member.role == "Doctor"
         ]
 
+    def list_doctors(self, user):
+        """
+        Compatibility method for doctor selection.
+        """
+
+        return self.doctors(user)
+
     def create_staff(
-        self, user, name, role, specialism
+        self,
+        user,
+        name,
+        role,
+        specialism
     ):
         """
-        Add a new healthcare professional.
+        Register a new healthcare professional.
         """
 
         self.require(user, ("Administrator",))
@@ -320,7 +423,9 @@ class ClinicLogic:
             )
 
         if role not in (
-            "Doctor", "Nurse", "Receptionist"
+            "Doctor",
+            "Nurse",
+            "Receptionist"
         ):
             raise ValueError("Invalid staff role.")
 
@@ -331,14 +436,39 @@ class ClinicLogic:
             specialism.strip()
         )
 
-    def update_staff(
-        self, user, staff_id, name, role, specialism
+    def add_staff(
+        self,
+        user,
+        name,
+        role,
+        specialism
     ):
         """
-        Update healthcare professional details.
+        Compatibility method for staff registration.
+        """
+
+        return self.create_staff(
+            user,
+            name,
+            role,
+            specialism
+        )
+
+    def update_staff(
+        self,
+        user,
+        staff_id,
+        name,
+        role,
+        specialism
+    ):
+        """
+        Update healthcare professional information.
         """
 
         self.require(user, ("Administrator",))
+
+        staff_id = int(staff_id)
 
         parts = name.strip().split(maxsplit=1)
 
@@ -348,7 +478,9 @@ class ClinicLogic:
             )
 
         if role not in (
-            "Doctor", "Nurse", "Receptionist"
+            "Doctor",
+            "Nurse",
+            "Receptionist"
         ):
             raise ValueError("Invalid staff role.")
 
@@ -360,13 +492,26 @@ class ClinicLogic:
         if existing.role == "Doctor" and role != "Doctor":
 
             appointments = self.dal.appointments(
-                staff_id=existing.staff_id
+                staff_id=staff_id
             )
 
             if appointments:
                 raise ValueError(
                     "Cannot change this doctor's role because "
                     "appointments are linked to their record."
+                )
+
+            linked_accounts = [
+                account
+                for account in self.dal.users()
+                if account.staff_id == staff_id
+                and account.role == "Doctor"
+            ]
+
+            if linked_accounts:
+                raise ValueError(
+                    "Cannot change this doctor's role while "
+                    "a doctor login account is linked."
                 )
 
         return self.dal.update_staff(
@@ -376,9 +521,14 @@ class ClinicLogic:
             role,
             specialism.strip()
         )
+
+    # ======================================================
+    # MEDICAL SERVICE MANAGEMENT
+    # ======================================================
+
     def services(self, user):
         """
-        Retrieve available medical services.
+        Retrieve available medical services and their fees.
         """
 
         self.require(
@@ -400,16 +550,29 @@ class ClinicLogic:
             for service in self.dal.services()
         ]
 
+    def list_services(self, user):
+        """
+        Compatibility method for service tables.
+        """
+
+        return self.services(user)
+
     def save_service(
-        self, user, name, fee, service_id=None
+        self,
+        user,
+        name,
+        fee,
+        service_id=None
     ):
         """
-        Add or update a medical service.
+        Create or update a medical service.
         """
 
         self.require(user, ("Administrator",))
 
-        if not name.strip():
+        name = name.strip()
+
+        if not name:
             raise ValueError(
                 "Service name cannot be empty."
             )
@@ -424,19 +587,29 @@ class ClinicLogic:
 
         if not (0 <= amount < float("inf")):
             raise ValueError(
-                "Service fee must be a finite, non-negative number."
+                "Service fee must be a finite, "
+                "non-negative number."
             )
 
+        amount = round(amount, 2)
+
         try:
+
             if service_id is not None:
+
+                service_id = int(service_id)
+
+                if self.dal.service(service_id) is None:
+                    raise ValueError("Service not found.")
+
                 return self.dal.update_service(
                     service_id,
-                    name.strip(),
+                    name,
                     amount
                 )
 
             return self.dal.add_service(
-                name.strip(),
+                name,
                 amount
             )
 
@@ -445,9 +618,43 @@ class ClinicLogic:
                 "A service with this name already exists."
             )
 
+    def add_service(self, user, name, fee):
+        """
+        Compatibility method for adding services.
+        """
+
+        return self.save_service(
+            user,
+            name,
+            fee
+        )
+
+    def update_service(
+        self,
+        user,
+        service_id,
+        name,
+        fee
+    ):
+        """
+        Compatibility method for updating services.
+        """
+
+        return self.save_service(
+            user,
+            name,
+            fee,
+            service_id
+        )
+
     def visible_appointments(self, user):
         """
-        Retrieve appointments based on logged-in role.
+        Retrieve appointments according to the user's role.
+
+        Administrator: All appointments.
+        Receptionist: All appointments.
+        Doctor: Assigned appointments only.
+        Patient: Own appointments only.
         """
 
         account = self.require(
@@ -508,6 +715,22 @@ class ClinicLogic:
             for appointment in appointments
         ]
 
+    def list_appointments(self, user):
+        """
+        Compatibility method used by the redesigned dashboards.
+
+        All role-based restrictions are preserved.
+        """
+
+        return self.visible_appointments(user)
+
+    def appointments(self, user):
+        """
+        Alternative appointment retrieval method.
+        """
+
+        return self.visible_appointments(user)
+
     def book(
         self,
         user,
@@ -517,7 +740,8 @@ class ClinicLogic:
         date_time
     ):
         """
-        Book a new appointment.
+        Book an appointment after checking permissions,
+        valid records, appointment dates and conflicts.
         """
 
         account = self.require(
@@ -528,7 +752,16 @@ class ClinicLogic:
                 "Patient"
             )
         )
+
+        # Patients can only book appointments for themselves.
+
         if account.role == "Patient":
+
+            if account.patient_id is None:
+                raise PermissionError(
+                    "Patient account is not linked to a patient."
+                )
+
             patient_id = account.patient_id
 
         try:
@@ -566,7 +799,7 @@ class ClinicLogic:
                 "%Y-%m-%d %H:%M"
             )
 
-        except ValueError:
+        except (ValueError, AttributeError):
             raise ValueError(
                 "Appointment date must be YYYY-MM-DD HH:MM."
             )
@@ -576,7 +809,6 @@ class ClinicLogic:
                 "Cannot book an appointment in the past."
             )
 
-        # Normalise the date/time before checking conflicts.
         formatted_date = appointment_date.strftime(
             "%Y-%m-%d %H:%M"
         )
@@ -607,6 +839,26 @@ class ClinicLogic:
                 "Please check the selected records."
             )
 
+    def book_appointment(
+        self,
+        user,
+        patient_id,
+        staff_id,
+        service_id,
+        date_time
+    ):
+        """
+        Compatibility method for appointment booking forms.
+        """
+
+        return self.book(
+            user,
+            patient_id,
+            staff_id,
+            service_id,
+            date_time
+        )
+
     def cancel(self, user, appointment_id):
         """
         Cancel an appointment without deleting its history.
@@ -621,16 +873,21 @@ class ClinicLogic:
             )
         )
 
+        appointment_id = int(appointment_id)
+
         appointment = self.dal.appointment(
             appointment_id
         )
 
         if appointment is None:
-            raise ValueError(
-                "Appointment not found."
-            )
+            raise ValueError("Appointment not found.")
 
         if account.role == "Patient":
+
+            if account.patient_id is None:
+                raise PermissionError(
+                    "Patient account is not linked."
+                )
 
             if appointment.patient_id != account.patient_id:
                 raise PermissionError(
@@ -647,6 +904,16 @@ class ClinicLogic:
             "Cancelled"
         )
 
+    def cancel_appointment(self, user, appointment_id):
+        """
+        Compatibility method for cancellation buttons.
+        """
+
+        return self.cancel(
+            user,
+            appointment_id
+        )
+
     def complete(
         self,
         user,
@@ -656,21 +923,27 @@ class ClinicLogic:
         follow_up
     ):
         """
-        Allow a doctor to complete their own appointment.
+        Allow doctors to complete their assigned consultations.
         """
 
         account = self.require(
-            user, ("Doctor",)
+            user,
+            ("Doctor",)
         )
+
+        if account.staff_id is None:
+            raise PermissionError(
+                "Doctor account is not linked to staff."
+            )
+
+        appointment_id = int(appointment_id)
 
         appointment = self.dal.appointment(
             appointment_id
         )
 
         if appointment is None:
-            raise ValueError(
-                "Appointment not found."
-            )
+            raise ValueError("Appointment not found.")
 
         if appointment.staff_id != account.staff_id:
             raise PermissionError(
@@ -692,17 +965,66 @@ class ClinicLogic:
                 "Consultation outcome is required."
             )
 
-        return self.dal.add_record(
+        # Convert checkbox or dropdown values safely.
+
+        if isinstance(follow_up, str):
+
+            value = follow_up.strip().lower()
+
+            if value in ("yes", "true", "1"):
+                follow_up = True
+
+            elif value in ("no", "false", "0", ""):
+                follow_up = False
+
+            else:
+                raise ValueError(
+                    "Please select a valid follow-up option."
+                )
+
+        else:
+            follow_up = bool(follow_up)
+
+        try:
+            return self.dal.add_record(
+                appointment_id,
+                notes.strip(),
+                outcome.strip(),
+                follow_up
+            )
+
+        except IntegrityError:
+            raise ValueError(
+                "Unable to save the consultation record. "
+                "A record may already exist."
+            )
+
+    def complete_appointment(
+        self,
+        user,
+        appointment_id,
+        notes,
+        outcome,
+        follow_up
+    ):
+        """
+        Compatibility method for the doctor dashboard.
+        """
+
+        return self.complete(
+            user,
             appointment_id,
-            notes.strip(),
-            outcome.strip(),
-            bool(follow_up)
+            notes,
+            outcome,
+            follow_up
         )
 
     def view_record(self, user, appointment_id):
         """
-        Allow doctors and patients to access
-        only authorised consultation records.
+        Retrieve authorised consultation records.
+
+        Doctors can access their assigned consultations.
+        Patients can access their own consultations.
         """
 
         account = self.require(
@@ -710,16 +1032,21 @@ class ClinicLogic:
             ("Doctor", "Patient")
         )
 
+        appointment_id = int(appointment_id)
+
         appointment = self.dal.appointment(
             appointment_id
         )
 
         if appointment is None:
-            raise ValueError(
-                "Appointment not found."
-            )
+            raise ValueError("Appointment not found.")
 
         if account.role == "Doctor":
+
+            if account.staff_id is None:
+                raise PermissionError(
+                    "Doctor account is not linked to staff."
+                )
 
             if appointment.staff_id != account.staff_id:
                 raise PermissionError(
@@ -727,6 +1054,11 @@ class ClinicLogic:
                 )
 
         elif account.role == "Patient":
+
+            if account.patient_id is None:
+                raise PermissionError(
+                    "Patient account is not linked."
+                )
 
             if appointment.patient_id != account.patient_id:
                 raise PermissionError(
@@ -743,14 +1075,55 @@ class ClinicLogic:
             record.outcome,
             "Yes" if record.follow_up else "No"
         )
+
+    def get_record(self, user, appointment_id):
+        """
+        Compatibility method for consultation records.
+        """
+
+        return self.view_record(
+            user,
+            appointment_id
+        )
+
+    def get_appointment_record(
+        self,
+        user,
+        appointment_id
+    ):
+        """
+        Retrieve an authorised appointment record.
+        """
+
+        return self.view_record(
+            user,
+            appointment_id
+        )
+
+    def view_appointment_record(
+        self,
+        user,
+        appointment_id
+    ):
+        """
+        Alternative consultation retrieval method.
+        """
+
+        return self.view_record(
+            user,
+            appointment_id
+        )
+
     def accounts(self, user):
         """
-        Administrator can view registered user accounts.
-        Password hashes are never returned.
+        Retrieve registered user accounts.
+
+        Password hashes are never returned to the UI.
         """
 
         self.require(
-            user, ("Administrator",)
+            user,
+            ("Administrator",)
         )
 
         return [
@@ -765,6 +1138,20 @@ class ClinicLogic:
             for account in self.dal.users()
         ]
 
+    def list_accounts(self, user):
+        """
+        Compatibility method for the accounts dashboard.
+        """
+
+        return self.accounts(user)
+
+    def list_users(self, user):
+        """
+        Alternative account retrieval method.
+        """
+
+        return self.accounts(user)
+
     def create_account(
         self,
         user,
@@ -775,11 +1162,12 @@ class ClinicLogic:
         linked_id=""
     ):
         """
-        Administrator creates a new login account.
+        Create a secure login account.
         """
 
         self.require(
-            user, ("Administrator",)
+            user,
+            ("Administrator",)
         )
 
         valid_roles = (
@@ -789,29 +1177,43 @@ class ClinicLogic:
             "Patient"
         )
 
+        username = username.strip()
+        name = name.strip()
+        role = role.strip()
+
         if role not in valid_roles:
-            raise ValueError(
-                "Invalid user role."
-            )
+            raise ValueError("Invalid user role.")
 
-        if not username.strip():
-            raise ValueError(
-                "Username is required."
-            )
+        if not username:
+            raise ValueError("Username is required.")
 
-        if not name.strip():
+        if not name:
+            raise ValueError("Display name is required.")
+
+        if self.dal.get_user(username) is not None:
             raise ValueError(
-                "Display name is required."
+                "This username already exists."
             )
 
         patient_id = None
         staff_id = None
-        if role == "Patient":
 
-            if not linked_id:
+        if role in ("Patient", "Doctor"):
+
+            try:
+                linked_id = int(linked_id)
+
+            except (ValueError, TypeError):
                 raise ValueError(
-                    "Patient ID is required."
+                    "Please enter a valid linked record ID."
                 )
+
+            if linked_id <= 0:
+                raise ValueError(
+                    "Linked record ID must be positive."
+                )
+
+        if role == "Patient":
 
             patient = self.dal.patient(linked_id)
 
@@ -822,12 +1224,14 @@ class ClinicLogic:
 
             patient_id = patient.patient_id
 
-        if role == "Doctor":
+            for account in self.dal.users():
 
-            if not linked_id:
-                raise ValueError(
-                    "Doctor Staff ID is required."
-                )
+                if account.patient_id == patient_id:
+                    raise ValueError(
+                        "This patient already has a login account."
+                    )
+
+        elif role == "Doctor":
 
             doctor = self.dal.staff_member(linked_id)
 
@@ -838,13 +1242,28 @@ class ClinicLogic:
 
             staff_id = doctor.staff_id
 
+            for account in self.dal.users():
+
+                if account.staff_id == staff_id:
+                    raise ValueError(
+                        "This doctor already has a login account."
+                    )
+
+        else:
+
+            if str(linked_id or "").strip():
+                raise ValueError(
+                    "A linked patient or doctor ID is not "
+                    "required for this account role."
+                )
+
         encrypted_password = hash_password(password)
 
         try:
             return self.dal.add_user(
-                username.strip(),
+                username,
                 encrypted_password,
-                name.strip(),
+                name,
                 role,
                 patient_id,
                 staff_id
@@ -856,9 +1275,54 @@ class ClinicLogic:
                 "already exists."
             )
 
+    def add_account(
+        self,
+        user,
+        username,
+        password,
+        name,
+        role,
+        linked_id=""
+    ):
+        """
+        Compatibility method for account creation forms.
+        """
+
+        return self.create_account(
+            user,
+            username,
+            password,
+            name,
+            role,
+            linked_id
+        )
+
+    def create_user(
+        self,
+        user,
+        username,
+        password,
+        name,
+        role,
+        linked_id=""
+    ):
+        """
+        Alternative account creation method.
+        """
+
+        return self.create_account(
+            user,
+            username,
+            password,
+            name,
+            role,
+            linked_id
+        )
+
     def dashboard(self, user):
         """
-        Return dashboard statistics according to role.
+        Return meaningful dashboard statistics based
+        on the logged-in user's role.
         """
 
         account = self.require(
@@ -870,32 +1334,152 @@ class ClinicLogic:
                 "Patient"
             )
         )
-        if account.role == "Administrator":
-            return self.dal.report()
 
         appointments = self.visible_appointments(user)
 
-        return {
+        today = date.today().isoformat()
+
+        scheduled = sum(
+            appointment[5] == "Scheduled"
+            for appointment in appointments
+        )
+
+        completed = sum(
+            appointment[5] == "Completed"
+            for appointment in appointments
+        )
+
+        cancelled = sum(
+            appointment[5] == "Cancelled"
+            for appointment in appointments
+        )
+
+        today_appointments = sum(
+            str(appointment[4])[:10] == today
+            for appointment in appointments
+        )
+
+        upcoming = 0
+
+        for appointment in appointments:
+
+            if appointment[5] != "Scheduled":
+                continue
+
+            try:
+                appointment_date = datetime.fromisoformat(
+                    str(appointment[4])
+                )
+
+                if appointment_date >= datetime.now():
+                    upcoming += 1
+
+            except (ValueError, TypeError):
+                continue
+
+        statistics = {
             "appointments": len(appointments),
-
-            "scheduled": sum(
-                appointment[5] == "Scheduled"
-                for appointment in appointments
-            ),
-
-            "completed": sum(
-                appointment[5] == "Completed"
-                for appointment in appointments
-            )
+            "scheduled": scheduled,
+            "completed": completed,
+            "cancelled": cancelled,
+            "today": today_appointments,
+            "today_appointments": today_appointments,
+            "upcoming": upcoming
         }
-    
-    def performance_plan(self, user):
+
+        if account.role == "Administrator":
+            report = dict(self.dal.report())
+
+            report.update(statistics)
+
+            report["patients"] = len(
+                self.patients(user)
+            )
+
+            report["staff"] = len(
+                self.staff(user)
+            )
+
+            report["doctors"] = len(
+                self.doctors(user)
+            )
+
+            report["services"] = len(
+                self.services(user)
+            )
+
+            report["accounts"] = len(
+                self.accounts(user)
+            )
+
+            return report
+
+        elif account.role == "Receptionist":
+
+            statistics["patients"] = len(
+                self.patients(user)
+            )
+
+            statistics["doctors"] = len(
+                self.doctors(user)
+            )
+
+            statistics["services"] = len(
+                self.services(user)
+            )
+
+        elif account.role == "Doctor":
+
+            statistics["patients"] = len(
+                self.patients(user)
+            )
+
+        return statistics
+
+    def get_dashboard_stats(self, user):
         """
-        Administrator can inspect the SQLite query plan.
+        Compatibility method for dashboard summary cards.
+        """
+
+        return self.dashboard(user)
+
+    def dashboard_stats(self, user):
+        """
+        Alternative dashboard statistics method.
+        """
+
+        return self.dashboard(user)
+
+    def reports(self, user):
+        """
+        Retrieve administrative reports.
         """
 
         self.require(
-            user, ("Administrator",)
+            user,
+            ("Administrator",)
+        )
+
+        return self.dashboard(user)
+
+    def get_reports(self, user):
+        """
+        Compatibility method for the reports dashboard.
+        """
+
+        return self.reports(user)
+
+    def performance_plan(self, user):
+        """
+        Retrieve SQLite query execution information.
+
+        This is intended for technical evaluation and
+        database performance testing.
+        """
+
+        self.require(
+            user,
+            ("Administrator",)
         )
 
         return self.dal.query_plan()
