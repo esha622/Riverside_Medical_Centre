@@ -1,458 +1,371 @@
 import tkinter as tk
 from tkinter import ttk
 from datetime import date
-import calendar
 from collections import Counter
+import calendar
 
-BG = "#F3F7F7"
+PRIMARY = "#3838EC"
+PRIMARY_DARK = "#2929C7"
+PRIMARY_LIGHT = "#EEEEFF"
+
+BG = "#F5F6FA"
 WHITE = "#FFFFFF"
-NAVY = "#172D38"
-TEXT = "#263D48"
-MUTED = "#71838D"
-TEAL = "#168B85"
-TEAL_LIGHT = "#E5F4F1"
-BLUE = "#719FD2"
-BLUE_LIGHT = "#EAF1FA"
-BORDER = "#DFE8EB"
-GREEN = "#29966B"
-ORANGE = "#C88A35"
-RED = "#C85B5B"
+TEXT = "#181B29"
+MUTED = "#74798C"
+BORDER = "#E5E7EF"
+
+GREEN = "#16A36D"
+GREEN_LIGHT = "#E8F7EF"
+
+RED = "#DC5262"
+RED_LIGHT = "#FDECEF"
+
+ORANGE = "#D99028"
+ORANGE_LIGHT = "#FFF4DF"
 
 FONT = "Helvetica"
 
+def configure_styles(root):
 
-def configure_theme(root):
+    root.configure(bg=BG)
 
     style = ttk.Style(root)
     style.theme_use("clam")
 
     style.configure(
-        ".",
-        font=(FONT, 11),
-        background=WHITE,
-        foreground=TEXT
-    )
-
-    style.configure(
-        "TEntry",
-        fieldbackground="#F8FAFC",
-        foreground=TEXT,
-        bordercolor=BORDER,
-        lightcolor=BORDER,
-        darkcolor=BORDER,
-        insertcolor=TEXT,
-        padding=8
-    )
-
-    style.map(
-        "TEntry",
-        bordercolor=[("focus", TEAL)]
-    )
-
-    style.configure(
-        "TCombobox",
-        fieldbackground="#F8FAFC",
-        background=WHITE,
-        foreground=TEXT,
-        arrowcolor=TEAL,
-        bordercolor=BORDER,
-        lightcolor=BORDER,
-        darkcolor=BORDER,
-        padding=8
-    )
-
-    style.map(
-        "TCombobox",
-        fieldbackground=[
-            ("readonly", "#F8FAFC"),
-            ("disabled", "#EDF1F4")
-        ],
-        foreground=[
-            ("readonly", TEXT),
-            ("disabled", MUTED)
-        ],
-        selectbackground=[("readonly", "#F8FAFC")],
-        selectforeground=[("readonly", TEXT)]
-    )
-
-    root.option_add(
-        "*TCombobox*Listbox.background", WHITE
-    )
-
-    root.option_add(
-        "*TCombobox*Listbox.foreground", TEXT
-    )
-
-    root.option_add(
-        "*TCombobox*Listbox.selectBackground",
-        TEAL_LIGHT
-    )
-
-    root.option_add(
-        "*TCombobox*Listbox.selectForeground",
-        NAVY
-    )
-
-    style.configure(
         "Treeview",
         background=WHITE,
+        foreground=TEXT,
         fieldbackground=WHITE,
-        foreground=TEXT,
-        rowheight=36,
         borderwidth=0,
-        relief="flat"
+        rowheight=42,
+        font=(FONT, 11)
     )
 
     style.configure(
         "Treeview.Heading",
-        background="#EAF1F3",
-        foreground=NAVY,
-        font=(FONT, 10, "bold"),
-        padding=(8, 10),
+        background="#F0F1F7",
+        foreground=MUTED,
         relief="flat",
-        borderwidth=0
+        padding=10,
+        font=(FONT, 10, "bold")
     )
 
     style.map(
         "Treeview",
-        background=[("selected", TEAL_LIGHT)],
-        foreground=[("selected", NAVY)]
+        background=[("selected", PRIMARY_LIGHT)],
+        foreground=[("selected", PRIMARY)]
     )
 
     style.map(
         "Treeview.Heading",
-        background=[("active", "#DDE9EC")]
+        background=[("active", "#E7E8F2")]
     )
 
     style.configure(
-        "Primary.TButton",
-        background=TEAL,
-        foreground=WHITE,
-        padding=(15, 10),
-        font=(FONT, 10, "bold"),
-        borderwidth=0,
-        relief="flat"
+        "TCombobox",
+        padding=9,
+        fieldbackground=WHITE,
+        background=WHITE,
+        foreground=TEXT,
+        arrowcolor=PRIMARY,
+        bordercolor=BORDER,
+        lightcolor=BORDER,
+        darkcolor=BORDER
     )
 
     style.map(
-        "Primary.TButton",
-        background=[
-            ("disabled", "#B5C9C8"),
-            ("active", "#10736E")
-        ],
-        foreground=[("disabled", WHITE)]
-    )
-
-    style.configure(
-        "Secondary.TButton",
-        background=TEAL_LIGHT,
-        foreground=NAVY,
-        padding=(15, 10),
-        borderwidth=0,
-        relief="flat"
-    )
-
-    style.map(
-        "Secondary.TButton",
-        background=[("active", "#D4EAE6")]
-    )
-
-    style.configure(
-        "TScrollbar",
-        background="#C8D7DB",
-        troughcolor=BG,
-        bordercolor=BG,
-        lightcolor="#C8D7DB",
-        darkcolor="#C8D7DB",
-        arrowcolor=MUTED,
-        borderwidth=0
+        "TCombobox",
+        fieldbackground=[("readonly", WHITE)],
+        foreground=[("readonly", TEXT)],
+        selectbackground=[("readonly", WHITE)],
+        selectforeground=[("readonly", TEXT)]
     )
 
     style.configure(
         "TCheckbutton",
         background=WHITE,
-        foreground=TEXT
+        foreground=TEXT,
+        font=(FONT, 11)
     )
 
+    style.configure(
+        "Vertical.TScrollbar",
+        background="#D7D9E5",
+        troughcolor=BG,
+        bordercolor=BG,
+        arrowcolor=MUTED
+    )
 
-def draw_icon(parent, name, color=TEAL, bg=WHITE):
+    style.configure(
+        "Horizontal.TScrollbar",
+        background="#D7D9E5",
+        troughcolor=BG,
+        bordercolor=BG,
+        arrowcolor=MUTED
+    )
 
-    icon = tk.Canvas(
+def icon(parent, name, color=PRIMARY,
+         background=PRIMARY_LIGHT, size=38):
+
+    canvas = tk.Canvas(
         parent,
-        width=26,
-        height=26,
-        bg=bg,
+        width=size,
+        height=size,
+        bg=background,
         highlightthickness=0
     )
 
+    scale = size / 40
+
     def line(*points):
-        icon.create_line(
-            *points,
+        canvas.create_line(
+            *[p * scale for p in points],
             fill=color,
-            width=1.8,
-            capstyle=tk.ROUND,
-            joinstyle=tk.ROUND
+            width=2,
+            capstyle="round",
+            joinstyle="round"
         )
 
     def rectangle(x1, y1, x2, y2):
-        icon.create_rectangle(
-            x1, y1, x2, y2,
+        canvas.create_rectangle(
+            x1 * scale,
+            y1 * scale,
+            x2 * scale,
+            y2 * scale,
             outline=color,
-            width=1.7
+            width=2
         )
 
     def circle(x1, y1, x2, y2):
-        icon.create_oval(
-            x1, y1, x2, y2,
+        canvas.create_oval(
+            x1 * scale,
+            y1 * scale,
+            x2 * scale,
+            y2 * scale,
             outline=color,
-            width=1.7
+            width=2
         )
 
-    if name == "dashboard":
+    if name == "calendar":
 
-        rectangle(4, 4, 11, 11)
-        rectangle(15, 4, 22, 11)
-        rectangle(4, 15, 11, 22)
-        rectangle(15, 15, 22, 22)
+        rectangle(9, 12, 31, 31)
+        line(9, 18, 31, 18)
+        line(14, 8, 14, 15)
+        line(26, 8, 26, 15)
+        line(14, 23, 17, 23)
+        line(22, 23, 25, 23)
 
-    elif name == "patients":
+    elif name in ("patients", "user"):
 
-        circle(8, 3, 16, 11)
-
-        icon.create_arc(
-            3, 12, 21, 27,
-            start=0,
-            extent=180,
-            outline=color,
-            width=1.8,
-            style="arc"
-        )
+        circle(15, 7, 25, 17)
+        line(9, 32, 9, 27, 14, 22,
+             26, 22, 31, 27, 31, 32)
 
     elif name == "staff":
 
-        circle(4, 3, 12, 11)
-        circle(15, 5, 22, 12)
+        circle(10, 8, 19, 17)
+        circle(23, 10, 31, 18)
+        line(6, 31, 6, 25, 12, 21,
+             18, 21, 23, 25, 23, 31)
+        line(26, 22, 32, 24, 34, 30)
 
-        line(2, 22, 2, 17, 6, 14, 12, 14, 16, 18, 16, 22)
-        line(19, 15, 23, 18, 23, 22)
+    elif name == "medical":
 
-    elif name == "calendar":
-
-        rectangle(3, 6, 23, 23)
-        line(3, 11, 23, 11)
-        line(8, 3, 8, 9)
-        line(18, 3, 18, 9)
-
-        rectangle(8, 15, 11, 18)
-        rectangle(15, 15, 18, 18)
-
-    elif name == "services":
-
-        rectangle(3, 6, 23, 22)
-        line(9, 6, 9, 3, 17, 3, 17, 6)
-        line(9, 14, 17, 14)
-        line(13, 10, 13, 18)
-
-    elif name == "reports":
-
-        line(3, 3, 3, 23, 24, 23)
-        rectangle(7, 14, 11, 22)
-        rectangle(14, 9, 18, 22)
-        rectangle(21, 4, 24, 22)
-
-    elif name == "records":
-
-        rectangle(5, 3, 21, 23)
-        line(9, 9, 17, 9)
-        line(9, 14, 17, 14)
-        line(9, 19, 15, 19)
-
-    elif name == "accounts":
-
-        circle(9, 3, 17, 11)
-        rectangle(5, 14, 21, 23)
-        line(9, 18, 17, 18)
-
-    elif name == "add":
-
-        circle(3, 3, 23, 23)
-        line(8, 13, 18, 13)
-        line(13, 8, 13, 18)
-
-    elif name == "logout":
-
-        line(12, 4, 4, 4, 4, 22, 12, 22)
-        line(10, 13, 23, 13)
-        line(18, 8, 23, 13, 18, 18)
-
-    elif name == "clock":
-
-        circle(3, 3, 23, 23)
-        line(13, 7, 13, 13, 18, 16)
+        rectangle(8, 13, 32, 31)
+        rectangle(15, 8, 25, 13)
+        line(20, 17, 20, 27)
+        line(15, 22, 25, 22)
 
     elif name == "check":
 
-        circle(3, 3, 23, 23)
-        line(8, 13, 12, 17, 19, 9)
+        circle(7, 7, 33, 33)
+        line(13, 20, 18, 25, 28, 14)
+
+    elif name == "clock":
+
+        circle(7, 7, 33, 33)
+        line(20, 12, 20, 20, 27, 24)
+
+    elif name == "reports":
+
+        line(8, 8, 8, 32, 33, 32)
+        rectangle(13, 22, 17, 32)
+        rectangle(20, 15, 24, 32)
+        rectangle(27, 9, 31, 32)
+
+    elif name == "cancel":
+
+        circle(7, 7, 33, 33)
+        line(14, 14, 26, 26)
+        line(26, 14, 14, 26)
+
+    elif name == "record":
+
+        rectangle(11, 7, 29, 33)
+        line(15, 15, 25, 15)
+        line(15, 21, 25, 21)
+        line(15, 27, 22, 27)
 
     else:
 
-        circle(4, 4, 22, 22)
+        rectangle(8, 8, 18, 18)
+        rectangle(22, 8, 32, 18)
+        rectangle(8, 22, 18, 32)
+        rectangle(22, 22, 32, 32)
 
-    return icon
+    return canvas
 
+def metric_cards(parent, metrics):
 
-def metric_cards(parent, items):
+    container = tk.Frame(parent, bg=BG)
+    container.pack(fill="x", pady=(0, 18))
 
-    row = tk.Frame(parent, bg=BG)
-    row.pack(fill="x", pady=(0, 18))
+    for index, metric in enumerate(metrics):
 
-    for index, item in enumerate(items):
+        title, value, description, symbol = metric
 
-        title, value, description, icon_name = item
-
-        row.columnconfigure(
+        container.grid_columnconfigure(
             index,
             weight=1,
             uniform="metrics"
         )
 
         card = tk.Frame(
-            row,
+            container,
             bg=WHITE,
             highlightbackground=BORDER,
             highlightthickness=1,
             padx=16,
-            pady=14
+            pady=16
         )
 
         card.grid(
             row=0,
             column=index,
             sticky="nsew",
-            padx=(0, 10)
+            padx=(0, 12 if index < len(metrics)-1 else 0)
         )
 
-        draw_icon(
-            card,
-            icon_name
-        ).pack(anchor="w")
+        top = tk.Frame(card, bg=WHITE)
+        top.pack(fill="x")
 
         tk.Label(
-            card,
+            top,
             text=title,
             bg=WHITE,
             fg=MUTED,
-            font=(FONT, 10)
-        ).pack(anchor="w", pady=(8, 3))
+            font=(FONT, 11),
+            wraplength=150,
+            justify="left"
+        ).pack(side="left", anchor="w")
+
+        icon(top, symbol).pack(side="right")
 
         tk.Label(
             card,
             text=str(value),
             bg=WHITE,
-            fg=NAVY,
-            font=(FONT, 27, "bold")
-        ).pack(anchor="w")
+            fg=TEXT,
+            font=(FONT, 30, "bold")
+        ).pack(anchor="w", pady=(10, 5))
 
         tk.Label(
             card,
             text=description,
             bg=WHITE,
             fg=MUTED,
-            font=(FONT, 9),
-            wraplength=160,
+            font=(FONT, 10),
+            wraplength=180,
             justify="left"
-        ).pack(anchor="w", pady=(6, 0))
+        ).pack(anchor="w")
 
+def bar_chart(parent, data, color=PRIMARY):
 
-def bar_chart(parent, rows, color=TEAL):
+    data = list(data)
 
-    rows = [tuple(row) for row in rows]
+    if not data:
 
-    if not rows:
         tk.Label(
             parent,
-            text="No recorded activity.",
+            text="No records available.",
             bg=WHITE,
-            fg=MUTED
-        ).pack(anchor="w", pady=12)
+            fg=MUTED,
+            font=(FONT, 11)
+        ).pack(pady=30)
 
         return
 
     maximum = max(
-        [float(row[1]) for row in rows] + [1]
-    )
+        float(value) for _, value in data
+    ) or 1
 
-    for name, value in rows:
+    for label, value in data:
 
-        label_row = tk.Frame(parent, bg=WHITE)
-        label_row.pack(fill="x", pady=(10, 5))
+        row = tk.Frame(parent, bg=WHITE)
+        row.pack(fill="x", pady=8)
 
         tk.Label(
-            label_row,
-            text=str(name),
+            row,
+            text=str(label),
             bg=WHITE,
             fg=TEXT,
-            font=(FONT, 10)
+            font=(FONT, 11)
         ).pack(side="left")
 
         tk.Label(
-            label_row,
+            row,
             text=str(value),
             bg=WHITE,
-            fg=NAVY,
+            fg=TEXT,
             font=(FONT, 11, "bold")
         ).pack(side="right")
 
         track = tk.Frame(
             parent,
-            bg="#EDF2F4",
+            bg=PRIMARY_LIGHT,
             height=12
         )
 
-        track.pack(fill="x", pady=(0, 6))
+        track.pack(fill="x")
+        track.pack_propagate(False)
 
-        tk.Frame(
-            track,
-            bg=color
-        ).place(
+        fill = tk.Frame(track, bg=color)
+
+        fill.place(
             relwidth=float(value) / maximum,
             relheight=1
         )
 
-
 def status_chart(parent, rows):
 
-    counts = {
-        str(status): int(count)
-        for status, count in rows
-    }
+    counts = Counter(row[5] for row in rows)
 
     colors = {
-        "Scheduled": BLUE,
+        "Scheduled": PRIMARY,
         "Completed": GREEN,
         "Cancelled": RED
     }
 
-    for status in colors:
-        counts.setdefault(status, 0)
+    total = len(rows)
 
-    total = sum(counts.values())
+    wrapper = tk.Frame(parent, bg=WHITE)
+    wrapper.pack(fill="x", pady=8)
 
-    canvas = tk.Canvas(
-        parent,
-        width=220,
-        height=170,
+    chart = tk.Canvas(
+        wrapper,
+        width=190,
+        height=190,
         bg=WHITE,
         highlightthickness=0
     )
 
-    canvas.pack()
+    chart.pack(side="left", padx=(0, 18))
 
-    canvas.create_oval(
-        40, 15, 180, 155,
-        outline="#E8EEF1",
-        width=22
+    chart.create_oval(
+        15, 15, 175, 175,
+        fill=PRIMARY_LIGHT,
+        outline=""
     )
 
     start = 90
@@ -461,230 +374,169 @@ def status_chart(parent, rows):
 
         for status, count in counts.items():
 
-            if count == 0:
-                continue
-
             extent = count / total * 360
-            color = colors.get(status, ORANGE)
 
             if count == total:
 
-                canvas.create_oval(
-                    40, 15, 180, 155,
-                    outline=color,
-                    width=22
+                chart.create_oval(
+                    15, 15, 175, 175,
+                    fill=colors.get(status, MUTED),
+                    outline=""
                 )
 
             else:
 
-                canvas.create_arc(
-                    40, 15, 180, 155,
+                chart.create_arc(
+                    15, 15, 175, 175,
                     start=start,
                     extent=-extent,
-                    style="arc",
-                    outline=color,
-                    width=22
+                    fill=colors.get(status, MUTED),
+                    outline=""
                 )
 
             start -= extent
 
-    canvas.create_text(
-        110, 76,
+    chart.create_oval(
+        38, 38, 152, 152,
+        fill=WHITE,
+        outline=""
+    )
+
+    chart.create_text(
+        95, 86,
         text=str(total),
-        fill=NAVY,
-        font=(FONT, 26, "bold")
+        font=(FONT, 28, "bold"),
+        fill=TEXT
     )
 
-    canvas.create_text(
-        110, 101,
+    chart.create_text(
+        95, 112,
         text="Appointments",
-        fill=MUTED,
-        font=(FONT, 10)
+        font=(FONT, 10),
+        fill=MUTED
     )
 
-    for status, count in counts.items():
+    legend = tk.Frame(wrapper, bg=WHITE)
+    legend.pack(side="left", fill="both", expand=True)
 
-        row = tk.Frame(parent, bg=WHITE)
-        row.pack(fill="x", pady=3)
+    statuses = list(colors)
+
+    for status in counts:
+        if status not in statuses:
+            statuses.append(status)
+
+    for status in statuses:
+
+        item = tk.Frame(legend, bg=WHITE)
+        item.pack(fill="x", pady=9)
 
         tk.Frame(
-            row,
+            item,
+            bg=colors.get(status, MUTED),
             width=10,
-            height=10,
-            bg=colors.get(status, ORANGE)
+            height=10
         ).pack(side="left", padx=(0, 8))
 
         tk.Label(
-            row,
+            item,
             text=status,
             bg=WHITE,
-            fg=TEXT
+            fg=MUTED,
+            font=(FONT, 11)
         ).pack(side="left")
 
         tk.Label(
-            row,
-            text=str(count),
+            item,
+            text=counts.get(status, 0),
             bg=WHITE,
-            fg=NAVY,
-            font=(FONT, 10, "bold")
+            fg=TEXT,
+            font=(FONT, 12, "bold")
         ).pack(side="right")
 
-
-def monthly_chart(parent, appointments):
-
-    today = date.today()
-
-    months = []
-
-    for offset in range(5, -1, -1):
-
-        month_index = (
-            today.year * 12 + today.month - 1 - offset
-        )
-
-        year, month = divmod(month_index, 12)
-
-        months.append((year, month + 1))
-
-    counts = Counter(
-        str(row[4])[:7]
-        for row in appointments
-    )
-
-    values = [
-        counts[f"{year:04d}-{month:02d}"]
-        for year, month in months
-    ]
-
-    canvas = tk.Canvas(
-        parent,
-        height=205,
-        bg=WHITE,
-        highlightthickness=0
-    )
-
-    canvas.pack(fill="x")
-
-    def render(event=None):
-
-        canvas.delete("all")
-
-        width = max(canvas.winfo_width(), 250)
-        step = (width - 35) / 6
-        maximum = max(values + [1])
-
-        canvas.create_line(
-            15, 165, width - 10, 165,
-            fill=BORDER
-        )
-
-        for index, value in enumerate(values):
-
-            x = 18 + index * step
-            bar_width = step * 0.55
-            height = value / maximum * 125
-
-            canvas.create_rectangle(
-                x, 35,
-                x + bar_width, 165,
-                fill=BLUE_LIGHT,
-                outline=""
-            )
-
-            if value:
-
-                canvas.create_rectangle(
-                    x, 165 - height,
-                    x + bar_width, 165,
-                    fill=BLUE,
-                    outline=""
-                )
-
-            canvas.create_text(
-                x + bar_width / 2,
-                165 - height - 12,
-                text=str(value),
-                fill=NAVY,
-                font=(FONT, 10, "bold")
-            )
-
-            month = months[index][1]
-
-            canvas.create_text(
-                x + bar_width / 2,
-                184,
-                text=calendar.month_abbr[month],
-                fill=MUTED,
-                font=(FONT, 10)
-            )
-
-    canvas.bind("<Configure>", render)
-
-
-def calendar_panel(parent, appointments, on_select):
+def calendar_panel(parent, rows, on_select):
 
     today = date.today()
 
     state = {
         "year": today.year,
-        "month": today.month
+        "month": today.month,
+        "selected": today.isoformat()
     }
 
-    container = tk.Frame(parent, bg=WHITE)
-    container.pack(fill="x")
+    booked_dates = {
+        str(row[4])[:10]
+        for row in rows
+        if row[5] != "Cancelled"
+    }
 
-    controls = tk.Frame(container, bg=WHITE)
-    controls.pack(fill="x", pady=(0, 10))
+    header = tk.Frame(parent, bg=WHITE)
+    header.pack(fill="x", pady=(0, 12))
 
     month_label = tk.Label(
-        controls,
+        header,
         bg=WHITE,
-        fg=NAVY,
-        font=(FONT, 12, "bold")
+        fg=TEXT,
+        font=(FONT, 13, "bold")
     )
 
     month_label.pack(side="left")
 
-    days = tk.Frame(container, bg=WHITE)
-    days.pack(fill="x")
-
-    booking_dates = Counter(
-        str(row[4])[:10]
-        for row in appointments
-        if row[5] != "Cancelled"
-    )
+    days_frame = tk.Frame(parent, bg=WHITE)
+    days_frame.pack(fill="x")
 
     def change_month(direction):
 
-        state["month"] += direction
+        month = state["month"] + direction
+        year = state["year"]
 
-        if state["month"] == 13:
-            state["month"] = 1
-            state["year"] += 1
+        if month == 13:
+            month = 1
+            year += 1
 
-        elif state["month"] == 0:
-            state["month"] = 12
-            state["year"] -= 1
+        elif month == 0:
+            month = 12
+            year -= 1
 
-        render()
+        state["month"] = month
+        state["year"] = year
 
-    ttk.Button(
-        controls,
-        text=">",
-        width=3,
-        command=lambda: change_month(1)
-    ).pack(side="right")
+        draw_calendar()
 
-    ttk.Button(
-        controls,
-        text="<",
-        width=3,
-        command=lambda: change_month(-1)
-    ).pack(side="right", padx=4)
+    for text, direction in [("›", 1), ("‹", -1)]:
 
-    def render():
+        tk.Label(
+            header,
+            text=text,
+            bg=PRIMARY_LIGHT,
+            fg=PRIMARY,
+            font=(FONT, 18, "bold"),
+            width=3,
+            cursor="hand2"
+        ).pack(side="right", padx=3)
 
-        for widget in days.winfo_children():
+        widget = header.winfo_children()[-1]
+
+        widget.bind(
+            "<Button-1>",
+            lambda event, d=direction: change_month(d)
+        )
+
+    def select_day(day):
+
+        selected_date = date(
+            state["year"],
+            state["month"],
+            day
+        ).isoformat()
+
+        state["selected"] = selected_date
+
+        draw_calendar()
+        on_select(selected_date)
+
+    def draw_calendar():
+
+        for widget in days_frame.winfo_children():
             widget.destroy()
 
         year = state["year"]
@@ -694,61 +546,102 @@ def calendar_panel(parent, appointments, on_select):
             text=f"{calendar.month_name[month]} {year}"
         )
 
-        for column, label in enumerate(
-            ("M", "T", "W", "T", "F", "S", "S")
+        for column, weekday in enumerate(
+            ["M", "T", "W", "T", "F", "S", "S"]
         ):
 
-            days.columnconfigure(column, weight=1)
+            days_frame.grid_columnconfigure(
+                column,
+                weight=1,
+                uniform="days"
+            )
 
             tk.Label(
-                days,
-                text=label,
+                days_frame,
+                text=weekday,
                 bg=WHITE,
-                fg=MUTED
+                fg=MUTED,
+                font=(FONT, 10, "bold")
             ).grid(
                 row=0,
                 column=column,
-                pady=5
+                pady=8
             )
 
         weeks = calendar.monthcalendar(year, month)
 
-        for row_index, week in enumerate(weeks, 1):
+        for row_index, week in enumerate(weeks, start=1):
 
             for column, day in enumerate(week):
 
                 if day == 0:
                     continue
 
-                selected_date = date(year, month, day)
-                date_text = selected_date.isoformat()
+                current = date(
+                    year, month, day
+                ).isoformat()
 
-                has_booking = booking_dates[date_text] > 0
+                selected = current == state["selected"]
 
-                cell = tk.Label(
-                    days,
-                    text=str(day) + (
-                        "\n•" if has_booking else "\n"
-                    ),
-                    bg=TEAL_LIGHT if selected_date == today
-                    else WHITE,
-                    fg=TEAL if has_booking else TEXT,
-                    font=(FONT, 10),
-                    cursor="hand2",
-                    pady=4
+                background = (
+                    PRIMARY if selected
+                    else PRIMARY_LIGHT
+                    if current == today.isoformat()
+                    else WHITE
+                )
+
+                foreground = (
+                    WHITE if selected else TEXT
+                )
+
+                cell = tk.Frame(
+                    days_frame,
+                    bg=background,
+                    cursor="hand2"
                 )
 
                 cell.grid(
                     row=row_index,
                     column=column,
                     sticky="nsew",
-                    padx=1,
-                    pady=1
+                    padx=2,
+                    pady=2
                 )
 
-                cell.bind(
-                    "<Button-1>",
-                    lambda event, d=date_text: on_select(d)
+                number = tk.Label(
+                    cell,
+                    text=str(day),
+                    bg=background,
+                    fg=foreground,
+                    font=(FONT, 11),
+                    cursor="hand2"
                 )
 
-    render()
+                number.pack(pady=(6, 0))
+
+                dot = tk.Label(
+                    cell,
+                    text="●" if current in booked_dates else " ",
+                    bg=background,
+                    fg=WHITE if selected else PRIMARY,
+                    font=(FONT, 6)
+                )
+
+                dot.pack(pady=(0, 3))
+
+                for widget in (cell, number, dot):
+
+                    widget.bind(
+                        "<Button-1>",
+                        lambda event, d=day: select_day(d)
+                    )
+
+    draw_calendar()
+
+    tk.Label(
+        parent,
+        text="●  Appointment recorded",
+        bg=WHITE,
+        fg=PRIMARY,
+        font=(FONT, 10)
+    ).pack(anchor="w", pady=(12, 0))

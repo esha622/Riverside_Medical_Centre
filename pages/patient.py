@@ -1,21 +1,21 @@
 import tkinter as tk
-from tkinter import messagebox
-
-from pages.common import (
-    heading, section,
-    button, table, selected,
-    run, welcome, shortcuts,
-    split, note, upcoming,
-    appointment_table,
-    appointment_browser,
-    booking_form,
-    parse_datetime
-)
 
 from pages.design import (
-    WHITE, NAVY, MUTED,
-    TEAL, TEAL_LIGHT,
-    FONT, metric_cards
+    BG, WHITE, PRIMARY,
+    PRIMARY_LIGHT, TEXT, MUTED,
+    FONT, icon, metric_cards
+)
+
+from pages.common import (
+    heading, section, note,
+    button, shortcuts, split,
+    get_appointments,
+    upcoming, appointment_table,
+    appointment_browser,
+    booking_page,
+    cancel_appointment,
+    schedule_panel,
+    view_consultation
 )
 
 
@@ -24,7 +24,7 @@ SECTIONS = (
     "Book Appointment",
     "My Appointments",
     "My Records",
-    "Services"
+    "Profile"
 )
 
 
@@ -36,14 +36,16 @@ def show_patient(
     refresh
 ):
 
-    rows = logic.list_appointments(user)
+    rows = get_appointments(
+        logic,
+        user
+    )
 
     if section_name == "Overview":
 
         overview(
             parent,
             user,
-            logic,
             rows
         )
 
@@ -52,15 +54,15 @@ def show_patient(
         heading(
             parent,
             "Book an appointment",
-            "Choose your doctor and medical service."
+            "Choose a healthcare professional "
+            "and medical service."
         )
 
-        booking_form(
+        booking_page(
             parent,
             user,
             logic,
-            refresh,
-            patient_required=False
+            refresh
         )
 
     elif section_name == "My Appointments":
@@ -68,16 +70,20 @@ def show_patient(
         heading(
             parent,
             "My appointments",
-            "View and manage your personal appointments."
+            "Review your upcoming appointments "
+            "and appointment history."
         )
 
         appointment_browser(
             parent,
             rows,
-            lambda identifier: run(
-                lambda: logic.cancel(user, identifier),
-                refresh
-            )
+            lambda appointment_id:
+                cancel_appointment(
+                    logic,
+                    user,
+                    appointment_id,
+                    refresh
+                )
         )
 
     elif section_name == "My Records":
@@ -89,73 +95,113 @@ def show_patient(
             rows
         )
 
-    elif section_name == "Services":
+    elif section_name == "Profile":
 
-        heading(
+        profile_page(
             parent,
-            "Available medical services",
-            "Explore services offered by Riverside Medical Centre."
+            user
         )
 
-        services_page(
-            parent,
-            user,
-            logic
+def overview(parent, user, rows):
+
+    hero = tk.Frame(
+        parent,
+        bg=PRIMARY,
+        padx=25,
+        pady=24
+    )
+
+    hero.pack(fill="x", pady=(0, 18))
+
+    tk.Label(
+        hero,
+        text=f'Welcome back, {user["name"]}',
+        bg=PRIMARY,
+        fg=WHITE,
+        font=(FONT, 26, "bold")
+    ).pack(anchor="w")
+
+    tk.Label(
+        hero,
+        text=(
+            "Manage your appointments and access "
+            "your personal healthcare records."
+        ),
+        bg=PRIMARY,
+        fg="#E1E1FF",
+        font=(FONT, 12),
+        wraplength=750,
+        justify="left"
+    ).pack(anchor="w", pady=(8, 15))
+
+    app = parent.winfo_toplevel().riverside_app
+
+    book_button = tk.Label(
+        hero,
+        text="+ Book appointment",
+        bg=WHITE,
+        fg=PRIMARY,
+        font=(FONT, 11, "bold"),
+        padx=18,
+        pady=11,
+        cursor="hand2",
+        takefocus=True
+    )
+
+    book_button.pack(anchor="w")
+
+    book_button.bind(
+        "<Button-1>",
+        lambda event: app.show_page(
+            "Book Appointment"
         )
+    )
 
-
-def overview(parent, user, logic, rows):
+    book_button.bind(
+        "<Return>",
+        lambda event: app.show_page(
+            "Book Appointment"
+        )
+    )
 
     future = upcoming(rows)
 
-    completed = [
-        row for row in rows
-        if row[5] == "Completed"
-    ]
+    completed = sum(
+        row[5] == "Completed"
+        for row in rows
+    )
 
-    welcome(
-        parent,
-        user["name"],
-        "Welcome to your personal healthcare portal."
+    cancelled = sum(
+        row[5] == "Cancelled"
+        for row in rows
     )
 
     metric_cards(
         parent,
         [
             (
-                "Upcoming visits",
+                "Upcoming appointments",
                 len(future),
-                "Your future appointments",
+                "Your future scheduled visits",
                 "calendar"
             ),
             (
-                "Completed visits",
-                len(completed),
-                "Your completed appointments",
+                "Completed appointments",
+                completed,
+                "Your previous completed visits",
                 "check"
             ),
             (
-                "Total appointments",
-                len(rows),
-                "Your appointment history",
-                "records"
+                "Cancelled appointments",
+                cancelled,
+                "Your cancelled bookings",
+                "cancel"
             )
         ]
     )
 
-    shortcuts(
+    next_body = section(
         parent,
-        [
-            ("Book an appointment", "Book Appointment"),
-            ("My appointments", "My Appointments"),
-            ("My records", "My Records")
-        ]
-    )
-
-    left, right = split(parent)
-
-    next_visit = section(
-        left,
         "Your next appointment"
     )
 
@@ -163,134 +209,105 @@ def overview(parent, user, logic, rows):
 
         row = future[0]
 
-        when = parse_datetime(row[4])
+        card = tk.Frame(
+            next_body,
+            bg=PRIMARY_LIGHT,
+            padx=18,
+            pady=18
+        )
+
+        card.pack(fill="x")
+
+        icon(
+            card,
+            "medical",
+            size=55
+        ).pack(side="left", padx=(0, 18))
+
+        details = tk.Frame(
+            card,
+            bg=PRIMARY_LIGHT
+        )
+
+        details.pack(
+            side="left",
+            fill="x",
+            expand=True
+        )
 
         tk.Label(
-            next_visit,
+            details,
+            text=row[2],
+            bg=PRIMARY_LIGHT,
+            fg=TEXT,
+            font=(FONT, 18, "bold")
+        ).pack(anchor="w")
+
+        tk.Label(
+            details,
             text=row[3],
-            bg=WHITE,
-            fg=NAVY,
-            font=(FONT, 19, "bold"),
-            wraplength=320,
-            justify="left"
-        ).pack(anchor="w", pady=(6, 12))
-
-        tk.Label(
-            next_visit,
-            text=when.strftime("%A, %d %B %Y"),
-            bg=WHITE,
-            fg=NAVY,
+            bg=PRIMARY_LIGHT,
+            fg=MUTED,
             font=(FONT, 12)
         ).pack(anchor="w", pady=4)
 
         tk.Label(
-            next_visit,
-            text=when.strftime("%H:%M"),
-            bg=WHITE,
-            fg=TEAL,
-            font=(FONT, 24, "bold")
-        ).pack(anchor="w", pady=4)
-
-        note(
-            next_visit,
-            f"Healthcare professional: {row[2]}"
-        )
-
-        tk.Label(
-            next_visit,
-            text=row[5],
-            bg=TEAL_LIGHT,
-            fg=TEAL,
-            padx=12,
-            pady=5,
-            font=(FONT, 10, "bold")
-        ).pack(anchor="w", pady=8)
-
-        button(
-            next_visit,
-            "Manage appointment",
-            lambda: parent.navigate(
-                "My Appointments"
-            ),
-            False
-        ).pack(anchor="w", pady=8)
+            details,
+            text=f"Date and time: {row[4]}",
+            bg=PRIMARY_LIGHT,
+            fg=PRIMARY,
+            font=(FONT, 12, "bold")
+        ).pack(anchor="w")
 
     else:
 
         note(
-            next_visit,
+            next_body,
             "You do not have any upcoming appointments."
         )
 
         button(
-            next_visit,
-            "Book your next visit",
-            lambda: parent.navigate(
+            next_body,
+            "Book an appointment",
+            lambda: app.show_page(
                 "Book Appointment"
             )
-        ).pack(anchor="w", pady=10)
+        ).pack(anchor="w")
 
-    services = section(
-        right,
-        "Explore medical services"
+    schedule_panel(
+        parent,
+        rows
     )
-
-    for row in logic.list_services(user)[:4]:
-
-        tk.Label(
-            services,
-            text=row[1],
-            bg=WHITE,
-            fg=NAVY,
-            font=(FONT, 12, "bold"),
-            wraplength=250
-        ).pack(anchor="w", pady=(8, 3))
-
-        note(
-            services,
-            f"Listed fee: £{float(row[2]):.2f}"
-        )
-
-    button(
-        services,
-        "View all services",
-        lambda: parent.navigate("Services"),
-        False
-    ).pack(anchor="w", pady=8)
 
     history = section(
         parent,
         "Recent appointment history"
     )
 
-    ordered = sorted(
+    recent = sorted(
         rows,
-        key=lambda row: parse_datetime(row[4]),
+        key=lambda row: str(row[4]),
         reverse=True
     )
 
-    table(
+    appointment_table(
         history,
-        ("ID", "Doctor", "Service", "Date / Time", "Status"),
-        [
-            (
-                row[0],
-                row[2],
-                row[3],
-                row[4],
-                row[5]
-            )
-            for row in ordered[:6]
-        ]
+        recent[:6],
+        height=6
     )
-
 
 def records_page(parent, user, logic, rows):
 
     heading(
         parent,
         "My consultation records",
-        "Review the outcomes of your completed appointments."
+        "Review the outcomes of your "
+        "completed appointments."
+    )
+
+    body = section(
+        parent,
+        "Completed consultations"
     )
 
     completed = [
@@ -298,129 +315,93 @@ def records_page(parent, user, logic, rows):
         if row[5] == "Completed"
     ]
 
-    body = section(
-        parent,
-        "Completed consultations"
-    )
-
-    tree = table(
+    tree = appointment_table(
         body,
-        ("ID", "Doctor", "Service", "Date / Time"),
-        [
-            (
-                row[0],
-                row[2],
-                row[3],
-                row[4]
-            )
-            for row in completed
-        ]
+        completed,
+        height=8
     )
 
-    details = section(
-        parent,
-        "Consultation outcome"
+    note(
+        body,
+        "Select a completed appointment "
+        "to view its saved consultation record."
     )
-
-    result = tk.Label(
-        details,
-        text="Select a completed consultation.",
-        bg=WHITE,
-        fg=NAVY,
-        justify="left",
-        wraplength=650,
-        font=(FONT, 12)
-    )
-
-    result.pack(anchor="w", pady=12)
-
-    def view():
-
-        try:
-
-            identifier = int(
-                selected(tree)[0]
-            )
-
-            record = logic.view_record(
-                user,
-                identifier
-            )
-
-            if not record:
-
-                result.configure(
-                    text="No consultation outcome is available."
-                )
-
-                return
-
-            result.configure(
-                text=(
-                    f"Outcome\n{record[1]}"
-                    "\n\nFollow-up required\n"
-                    f"{'Yes' if record[2] else 'No'}"
-                )
-            )
-
-        except (ValueError, PermissionError) as error:
-
-            messagebox.showwarning(
-                "Unable to view record",
-                str(error)
-            )
 
     button(
         body,
-        "View consultation outcome",
-        view
-    ).pack(anchor="w", pady=10)
-
-
-def services_page(parent, user, logic):
-
-    services = logic.list_services(user)
-
-    if not services:
-
-        body = section(
-            parent,
-            "Medical services"
+        "View consultation record",
+        lambda: view_consultation(
+            logic,
+            user,
+            tree
         )
+    ).pack(anchor="w", pady=12)
 
-        note(
+def profile_page(parent, user):
+
+    heading(
+        parent,
+        "My profile",
+        "View your registered account information."
+    )
+
+    body = section(
+        parent,
+        "Personal account"
+    )
+
+    initials = "".join(
+        word[0]
+        for word in user["name"].split()[:2]
+    ).upper()
+
+    tk.Label(
+        body,
+        text=initials,
+        bg=PRIMARY_LIGHT,
+        fg=PRIMARY,
+        font=(FONT, 28, "bold"),
+        width=4,
+        height=2
+    ).pack(anchor="w", pady=(0, 18))
+
+    details = [
+        ("Full name", user["name"]),
+        ("Account role", user["role"]),
+        ("Patient ID", user.get("patient_id", "")),
+        ("Account ID", user["id"])
+    ]
+
+    for title, value in details:
+
+        item = tk.Frame(
             body,
-            "No services are currently available."
+            bg="#F8F9FD",
+            padx=15,
+            pady=12
         )
 
-        return
-
-    for service_id, name, fee in services:
-
-        body = section(
-            parent,
-            name
-        )
+        item.pack(fill="x", pady=5)
 
         tk.Label(
-            body,
-            text=f"£{float(fee):.2f}",
-            bg=WHITE,
-            fg=TEAL,
-            font=(FONT, 24, "bold")
-        ).pack(anchor="w", pady=6)
+            item,
+            text=title,
+            bg="#F8F9FD",
+            fg=MUTED,
+            font=(FONT, 10)
+        ).pack(anchor="w")
 
-        note(
-            body,
-            "Contact the medical centre or book "
-            "an appointment through the patient portal."
-        )
+        tk.Label(
+            item,
+            text=str(value),
+            bg="#F8F9FD",
+            fg=TEXT,
+            font=(FONT, 13, "bold")
+        ).pack(anchor="w", pady=(4, 0))
 
-        button(
-            body,
-            "Book appointment",
-            lambda: parent.navigate(
-                "Book Appointment"
-            ),
-            False
-        ).pack(anchor="w", pady=6)
+    note(
+        body,
+        "Please contact reception if your "
+        "registered personal information "
+        "needs to be updated."
+    )

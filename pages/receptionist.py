@@ -1,29 +1,34 @@
 import tkinter as tk
 from datetime import date
 
-from pages.common import (
-    heading, section, field,
-    button, table, run,
-    welcome, shortcuts,
-    split, note, upcoming,
-    today_rows, appointment_table,
-    appointment_browser,
-    patient_management,
-    booking_form
+from pages.design import (
+    WHITE, PRIMARY, TEXT, MUTED,
+    FONT, metric_cards,
+    calendar_panel
 )
 
-from pages.design import (
-    WHITE,
-    metric_cards,
-    calendar_panel
+from pages.common import (
+    heading, welcome, section,
+    note, button, table,
+    shortcuts, dropdown,
+    get_appointments, get_patients,
+    get_doctors,
+    today_rows, upcoming,
+    patient_directory,
+    appointment_browser,
+    appointment_table,
+    booking_page,
+    cancel_appointment,
+    schedule_panel
 )
 
 
 SECTIONS = (
     "Overview",
     "Patients",
+    "Appointments",
     "Book Appointment",
-    "Manage Appointments"
+    "Doctor Availability"
 )
 
 
@@ -37,22 +42,54 @@ def show_receptionist(
 
     if section_name == "Overview":
 
-        overview(parent, user, logic)
+        overview(
+            parent,
+            user,
+            logic
+        )
 
     elif section_name == "Patients":
 
         heading(
             parent,
             "Patient registration",
-            "Register new patients and maintain contact details."
+            "Register new patients and "
+            "maintain existing contact details."
         )
 
-        patient_management(
+        patient_directory(
             parent,
             user,
             logic,
             refresh,
-            allow_delete=False
+            editable=True,
+            deletable=False
+        )
+
+    elif section_name == "Appointments":
+
+        heading(
+            parent,
+            "Appointment management",
+            "Search bookings and manage "
+            "appointment cancellations."
+        )
+
+        rows = get_appointments(
+            logic,
+            user
+        )
+
+        appointment_browser(
+            parent,
+            rows,
+            lambda appointment_id:
+                cancel_appointment(
+                    logic,
+                    user,
+                    appointment_id,
+                    refresh
+                )
         )
 
     elif section_name == "Book Appointment":
@@ -60,82 +97,80 @@ def show_receptionist(
         heading(
             parent,
             "Book an appointment",
-            "Select the patient, doctor, service and appointment time."
+            "Create a new appointment for "
+            "a registered patient."
         )
 
-        booking_form(
+        booking_page(
             parent,
             user,
             logic,
-            refresh,
-            patient_required=True
+            refresh
         )
 
-    elif section_name == "Manage Appointments":
+    elif section_name == "Doctor Availability":
 
-        heading(
+        availability_page(
             parent,
-            "Manage appointments",
-            "Search, filter and cancel scheduled appointments."
+            user,
+            logic
         )
-
-        appointment_browser(
-            parent,
-            logic.list_appointments(user),
-            lambda identifier: run(
-                lambda: logic.cancel(user, identifier),
-                refresh
-            )
-        )
-
 
 def overview(parent, user, logic):
 
-    rows = logic.list_appointments(user)
-    patients = logic.list_patients(user)
+    rows = get_appointments(
+        logic,
+        user
+    )
 
-    today = today_rows(rows)
-    future = upcoming(rows)
+    patients = get_patients(
+        logic,
+        user
+    )
+
+    scheduled = sum(
+        row[5] == "Scheduled"
+        for row in rows
+    )
+
+    cancelled = sum(
+        row[5] == "Cancelled"
+        for row in rows
+    )
 
     welcome(
         parent,
         user["name"],
-        "Manage patient registration and the clinic's "
-        "daily appointment schedule."
+        "Manage patient registrations, bookings "
+        "and everyday clinic activity."
     )
 
     metric_cards(
         parent,
         [
             (
-                "Today's appointments",
-                len(today),
-                "Appointments dated today",
+                "Today's bookings",
+                len(today_rows(rows)),
+                "Non-cancelled visits today",
                 "calendar"
-            ),
-            (
-                "Scheduled today",
-                sum(
-                    row[5] == "Scheduled"
-                    for row in today
-                ),
-                "Today's scheduled visits",
-                "clock"
-            ),
-            (
-                "Completed today",
-                sum(
-                    row[5] == "Completed"
-                    for row in today
-                ),
-                "Today's completed appointments",
-                "check"
             ),
             (
                 "Registered patients",
                 len(patients),
                 "Patient directory",
                 "patients"
+            ),
+            (
+                "Scheduled visits",
+                scheduled,
+                "All scheduled appointments",
+                "clock"
+            ),
+            (
+                "Cancelled visits",
+                cancelled,
+                "All cancelled appointments",
+                "cancel"
             )
         ]
     )
@@ -143,130 +178,173 @@ def overview(parent, user, logic):
     shortcuts(
         parent,
         [
-            ("+ New appointment", "Book Appointment"),
             ("+ Register patient", "Patients"),
-            ("Manage bookings", "Manage Appointments")
+            ("+ Book appointment", "Book Appointment"),
+            ("Doctor availability", "Doctor Availability")
         ]
     )
 
-    left, right = split(parent)
-
-    schedule = section(
-        left,
-        "Reception schedule"
+    schedule_panel(
+        parent,
+        rows
     )
 
-    results = tk.Frame(schedule, bg=WHITE)
-    results.pack(fill="x")
+    body = section(
+        parent,
+        "Upcoming appointment queue"
+    )
 
-    def show_day(selected_date):
+    appointment_table(
+        body,
+        upcoming(rows)[:10],
+        height=7
+    )
 
-        for widget in results.winfo_children():
+def availability_page(parent, user, logic):
+
+    heading(
+        parent,
+        "Doctor availability",
+        "Review doctors' existing appointments "
+        "before creating a new booking."
+    )
+
+    rows = get_appointments(
+        logic,
+        user
+    )
+
+    doctors = get_doctors(
+        logic,
+        user
+    )
+
+    body = section(
+        parent,
+        "Select healthcare professional"
+    )
+
+    doctor_names = [
+        row[1]
+        for row in doctors
+    ]
+
+    doctor_box = dropdown(
+        body,
+        "Healthcare professional",
+        ["All doctors"] + doctor_names
+    )
+
+    doctor_box.set("All doctors")
+
+    note(
+        body,
+        "This page displays recorded bookings. "
+        "An unbooked time is not confirmation "
+        "that a doctor is working at that time."
+    )
+
+    calendar_body = section(
+        parent,
+        "Select a date"
+    )
+
+    results = section(
+        parent,
+        "Doctor appointment schedule"
+    )
+
+    current_date = {
+        "value": date.today().isoformat()
+    }
+
+    def load(selected_date=None):
+
+        if selected_date:
+
+            current_date["value"] = selected_date
+
+        for widget in results.winfo_children()[1:]:
             widget.destroy()
 
-        note(
-            results,
-            f"Appointments on {selected_date}"
-        )
+        chosen_doctor = doctor_box.get()
 
         daily = [
             row for row in rows
-            if str(row[4])[:10] == selected_date
+            if str(row[4])[:10] == current_date["value"]
+            and row[5] != "Cancelled"
+            and (
+                chosen_doctor == "All doctors"
+                or row[2] == chosen_doctor
+            )
         ]
 
         daily.sort(
             key=lambda row: str(row[4])
         )
 
-        table(
+        note(
             results,
-            ("Time", "Patient", "Doctor", "Status"),
-            [
-                (
-                    str(row[4])[11:16],
-                    row[1],
-                    row[2],
-                    row[5]
-                )
-                for row in daily
-            ]
+            f"Recorded bookings for "
+            f"{current_date['value']}"
         )
 
-    calendar_body = section(
-        right,
-        "Appointment calendar"
-    )
-
-    calendar_panel(
-        calendar_body,
-        rows,
-        show_day
-    )
-
-    note(
-        calendar_body,
-        "Select a date to review the reception schedule."
-    )
-
-    show_day(
-        date.today().isoformat()
-    )
-
-    directory = section(
-        parent,
-        "Quick patient search"
-    )
-
-    search = field(
-        directory,
-        "Patient name, email or phone"
-    )
-
-    search_results = tk.Frame(
-        directory,
-        bg=WHITE
-    )
-
-    search_results.pack(fill="x")
-
-    def search_patients(event=None):
-
-        for widget in search_results.winfo_children():
-            widget.destroy()
-
-        if not search.get().strip():
+        if not daily:
 
             note(
-                search_results,
-                "Enter patient details to search."
+                results,
+                "No recorded appointments "
+                "for the selected date and doctor."
             )
 
             return
 
         table(
-            search_results,
-            ("ID", "Name", "Email", "Phone", "DOB"),
-            logic.list_patients(
-                user,
-                search.get()
+            results,
+            (
+                "Healthcare professional",
+                "Patient",
+                "Service",
+                "Time",
+                "Status"
             ),
-            height=4
+            [
+                (
+                    row[2],
+                    row[1],
+                    row[3],
+                    str(row[4])[11:16],
+                    row[5]
+                )
+                for row in daily
+            ],
+            height=7
         )
 
-    search.bind(
-        "<KeyRelease>",
-        search_patients
+    def draw_calendar(event=None):
+
+        for widget in calendar_body.winfo_children()[1:]:
+            widget.destroy()
+
+        chosen = doctor_box.get()
+
+        filtered = [
+            row for row in rows
+            if chosen == "All doctors"
+            or row[2] == chosen
+        ]
+
+        calendar_panel(
+            calendar_body,
+            filtered,
+            load
+        )
+
+        load()
+
+    doctor_box.bind(
+        "<<ComboboxSelected>>",
+        draw_calendar
     )
 
-    search_patients()
-
-    body = section(
-        parent,
-        "Upcoming scheduled appointments"
-    )
-
-    appointment_table(
-        body,
-        future[:6]
-    )
-receptionist = show_receptionist
+    draw_calendar()

@@ -1,23 +1,27 @@
 import tkinter as tk
-from tkinter import ttk
+from tkinter import messagebox
 from collections import Counter
 
-from pages.common import (
-    heading, section, field,
-    choice, simple_choice,
-    button, table, selected,
-    run, welcome, shortcuts,
-    split, note, upcoming,
-    today_rows, appointment_table,
-    appointment_browser,
-    patient_management
+from pages.design import (
+    WHITE, PRIMARY, TEXT, FONT,
+    metric_cards, status_chart, bar_chart
 )
 
-from pages.design import (
-    WHITE, NAVY, MUTED, TEAL,
-    BLUE, FONT,
-    metric_cards, bar_chart,
-    status_chart, monthly_chart
+from pages.common import (
+    heading, welcome, section,
+    note, button, table, selected,
+    split, shortcuts, run,
+    get_patients, get_staff,
+    get_services, get_accounts,
+    get_appointments,
+    patient_directory,
+    appointment_browser,
+    appointment_table,
+    booking_page,
+    cancel_appointment,
+    schedule_panel,
+    form_dialog,
+    upcoming
 )
 
 
@@ -52,47 +56,31 @@ def show_admin(
             "Register, search and maintain patient records."
         )
 
-        patient_management(
+        patient_directory(
             parent,
             user,
             logic,
             refresh,
-            allow_delete=True
+            editable=True,
+            deletable=True
         )
 
     elif section_name == "Staff":
 
         staff_page(
-            parent,
-            user,
-            logic,
-            refresh
+            parent, user, logic, refresh
         )
 
     elif section_name == "Services":
 
         services_page(
-            parent,
-            user,
-            logic,
-            refresh
+            parent, user, logic, refresh
         )
 
     elif section_name == "Appointments":
 
-        heading(
-            parent,
-            "Appointment management",
-            "Monitor appointments across the medical centre."
-        )
-
-        appointment_browser(
-            parent,
-            logic.list_appointments(user),
-            lambda identifier: run(
-                lambda: logic.cancel(user, identifier),
-                refresh
-            )
+        appointments_page(
+            parent, user, logic, refresh
         )
 
     elif section_name == "Reports":
@@ -102,52 +90,49 @@ def show_admin(
     elif section_name == "Accounts":
 
         accounts_page(
-            parent,
-            user,
-            logic,
-            refresh
+            parent, user, logic, refresh
         )
-
 
 def overview(parent, user, logic):
 
-    stats = logic.dashboard(user)
-
-    appointments = logic.list_appointments(user)
+    patients = get_patients(logic, user)
+    staff = get_staff(logic, user)
+    services = get_services(logic, user)
+    rows = get_appointments(logic, user)
 
     welcome(
         parent,
         user["name"],
-        "Monitor today's clinic activity and manage "
-        "Riverside Medical Centre."
+        "Monitor clinic activity and manage "
+        "your medical centre operations."
     )
 
     metric_cards(
         parent,
         [
             (
-                "Registered patients",
-                stats["patients"],
-                "All patient records",
+                "Total patients",
+                len(patients),
+                "Registered patient records",
                 "patients"
             ),
             (
-                "Doctors",
-                stats["doctors"],
-                "Registered doctors",
+                "Healthcare staff",
+                len(staff),
+                "Registered staff members",
                 "staff"
             ),
             (
-                "Today's appointments",
-                len(today_rows(appointments)),
-                "Appointments dated today",
+                "Appointments",
+                len(rows),
+                "All recorded appointments",
                 "calendar"
             ),
             (
                 "Medical services",
-                stats["services"],
-                "Services in the catalogue",
-                "services"
+                len(services),
+                "Available clinic services",
+                "medical"
             )
         ]
     )
@@ -156,8 +141,8 @@ def overview(parent, user, logic):
         parent,
         [
             ("Manage patients", "Patients"),
-            ("View reports", "Reports"),
-            ("Create account", "Accounts")
+            ("Manage appointments", "Appointments"),
+            ("View reports", "Reports")
         ]
     )
 
@@ -168,127 +153,356 @@ def overview(parent, user, logic):
         "Appointment activity"
     )
 
-    note(
-        activity,
-        "Appointment counts over the last six calendar months."
-    )
-
-    monthly_chart(
-        activity,
-        appointments
-    )
-
-    distribution = section(
-        right,
-        "Appointment status"
-    )
-
-    status_chart(
-        distribution,
-        stats["status"]
-    )
-
-    left, right = split(parent)
+    status_chart(activity, rows)
 
     demand = section(
-        left,
+        right,
         "Most booked services"
+    )
+
+    service_counts = Counter(
+        row[3]
+        for row in rows
+        if row[5] != "Cancelled"
     )
 
     bar_chart(
         demand,
-        stats["popular"]
+        service_counts.most_common(5)
     )
 
-    upcoming_body = section(
-        right,
-        "Upcoming workload"
-    )
+    schedule_panel(parent, rows)
 
-    future = upcoming(appointments)
-
-    note(
-        upcoming_body,
-        f"{len(future)} upcoming scheduled appointments."
-    )
-
-    workload = Counter(
-        row[2] for row in future
-    )
-
-    bar_chart(
-        upcoming_body,
-        workload.most_common(),
-        BLUE
-    )
-
-    body = section(
+    recent = section(
         parent,
         "Upcoming appointments"
     )
 
     appointment_table(
-        body,
-        future[:6]
+        recent,
+        upcoming(rows)[:8],
+        height=6
     )
 
-
-def reports_page(parent, user, logic):
+def staff_page(parent, user, logic, refresh):
 
     heading(
         parent,
-        "Reports and analytics",
-        "Understand service demand, appointment activity "
-        "and clinic performance."
+        "Healthcare professionals",
+        "Manage staff members, roles and specialisms."
     )
 
-    stats = logic.dashboard(user)
-    appointments = logic.list_appointments(user)
-    staff = logic.list_staff(user)
+    rows = get_staff(logic, user)
 
-    statuses = {
-        str(status): int(count)
-        for status, count in stats["status"]
-    }
-
-    total = stats["appointments"]
-    completed = statuses.get("Completed", 0)
-    cancelled = statuses.get("Cancelled", 0)
-    scheduled = statuses.get("Scheduled", 0)
-
-    completion_rate = (
-        completed / total * 100
-        if total else 0
+    doctors = sum(
+        row[2] == "Doctor"
+        for row in rows
     )
 
-    cancellation_rate = (
-        cancelled / total * 100
-        if total else 0
+    nurses = sum(
+        row[2] == "Nurse"
+        for row in rows
     )
 
     metric_cards(
         parent,
         [
             (
-                "Total patients",
-                stats["patients"],
-                "Registered patient records",
+                "Total staff",
+                len(rows),
+                "All staff records",
+                "staff"
+            ),
+            (
+                "Doctors",
+                doctors,
+                "Medical professionals",
+                "medical"
+            ),
+            (
+                "Nurses",
+                nurses,
+                "Nursing professionals",
+                "patients"
+            )
+        ]
+    )
+
+    body = section(parent, "Staff directory")
+
+    tree = table(
+        body,
+        (
+            "ID",
+            "Full name",
+            "Role",
+            "Specialism"
+        ),
+        rows,
+        height=10
+    )
+
+    roles = [
+        "Doctor",
+        "Nurse",
+        "Receptionist"
+    ]
+
+    def add():
+
+        form_dialog(
+            parent,
+            "Add staff member",
+            [
+                ("Full name", "", None),
+                ("Role", "", roles),
+                ("Specialism", "", None)
+            ],
+            lambda name, role, specialism:
+                logic.create_staff(
+                    user,
+                    name,
+                    role,
+                    specialism
+                ),
+            refresh
+        )
+
+    def edit():
+
+        try:
+
+            row = selected(tree)
+
+            form_dialog(
+                parent,
+                "Update staff member",
+                [
+                    ("Full name", row[1], None),
+                    ("Role", row[2], roles),
+                    ("Specialism", row[3], None)
+                ],
+                lambda name, role, specialism:
+                    logic.update_staff(
+                        user,
+                        int(row[0]),
+                        name,
+                        role,
+                        specialism
+                    ),
+                refresh
+            )
+
+        except ValueError as error:
+
+            messagebox.showwarning(
+                "Select staff member",
+                str(error)
+            )
+
+    controls = tk.Frame(body, bg=WHITE)
+    controls.pack(anchor="w", pady=12)
+
+    button(
+        controls,
+        "+ Add staff member",
+        add
+    ).pack(side="left", padx=(0, 8))
+
+    button(
+        controls,
+        "Edit staff member",
+        edit,
+        False
+    ).pack(side="left")
+
+def services_page(parent, user, logic, refresh):
+
+    heading(
+        parent,
+        "Medical services",
+        "Maintain available services and consultation fees."
+    )
+
+    rows = get_services(logic, user)
+
+    body = section(
+        parent,
+        "Service directory"
+    )
+
+    display_rows = [
+        (
+            row[0],
+            row[1],
+            f"£{float(row[2]):.2f}"
+        )
+        for row in rows
+    ]
+
+    tree = table(
+        body,
+        ("ID", "Service name", "Fee"),
+        display_rows,
+        height=8
+    )
+
+    def add():
+
+        form_dialog(
+            parent,
+            "Add medical service",
+            [
+                ("Service name", "", None),
+                ("Service fee (£)", "", None)
+            ],
+            lambda name, fee:
+                logic.save_service(
+                    user, name, fee
+                ),
+            refresh
+        )
+
+    def edit():
+
+        try:
+
+            row = selected(tree)
+
+            form_dialog(
+                parent,
+                "Update medical service",
+                [
+                    ("Service name", row[1], None),
+                    ("Service fee (£)", row[2].replace("£", ""), None)
+                ],
+                lambda name, fee:
+                    logic.save_service(
+                        user,
+                        name,
+                        fee,
+                        int(row[0])
+                    ),
+                refresh
+            )
+
+        except ValueError as error:
+
+            messagebox.showwarning(
+                "Select service",
+                str(error)
+            )
+
+    controls = tk.Frame(body, bg=WHITE)
+    controls.pack(anchor="w", pady=12)
+
+    button(
+        controls,
+        "+ Add service",
+        add
+    ).pack(side="left", padx=(0, 8))
+
+    button(
+        controls,
+        "Edit service",
+        edit,
+        False
+    ).pack(side="left")
+
+    prices = section(
+        parent,
+        "Service fee comparison (£)"
+    )
+
+    bar_chart(
+        prices,
+        [
+            (row[1], float(row[2]))
+            for row in rows
+        ]
+    )
+
+def appointments_page(
+    parent,
+    user,
+    logic,
+    refresh
+):
+
+    heading(
+        parent,
+        "Appointment management",
+        "Manage clinic bookings and appointment history."
+    )
+
+    rows = get_appointments(logic, user)
+
+    appointment_browser(
+        parent,
+        rows,
+        lambda appointment_id:
+            cancel_appointment(
+                logic,
+                user,
+                appointment_id,
+                refresh
+            )
+    )
+
+    booking_page(
+        parent,
+        user,
+        logic,
+        refresh
+    )
+
+def reports_page(parent, user, logic):
+
+    heading(
+        parent,
+        "Reports and analytics",
+        "Review meaningful operational summaries "
+        "from the clinic database."
+    )
+
+    rows = get_appointments(logic, user)
+
+    patients = get_patients(logic, user)
+    staff = get_staff(logic, user)
+
+    completed = sum(
+        row[5] == "Completed"
+        for row in rows
+    )
+
+    completion_rate = (
+        completed / len(rows) * 100
+        if rows else 0
+    )
+
+    metric_cards(
+        parent,
+        [
+            (
+                "Registered patients",
+                len(patients),
+                "Patient database",
                 "patients"
             ),
             (
-                "Total staff",
+                "Healthcare staff",
                 len(staff),
-                "All healthcare staff records",
+                "Staff database",
                 "staff"
             ),
             (
                 "Total appointments",
-                total,
-                "All recorded appointments",
+                len(rows),
+                "All appointment statuses",
                 "calendar"
             ),
             (
-                "Completed share",
+                "Completion rate",
                 f"{completion_rate:.1f}%",
                 "Completed / all appointments",
                 "check"
@@ -298,406 +512,153 @@ def reports_page(parent, user, logic):
 
     left, right = split(parent)
 
-    activity = section(
-        left,
-        "Monthly appointment activity"
-    )
-
-    monthly_chart(
-        activity,
-        appointments
-    )
-
     status_body = section(
-        right,
-        "Appointment distribution"
-    )
-
-    status_chart(
-        status_body,
-        stats["status"]
-    )
-
-    left, right = split(parent)
-
-    demand = section(
         left,
+        "Appointments by status"
+    )
+
+    status_chart(status_body, rows)
+
+    service_body = section(
+        right,
         "Service demand"
     )
 
-    popular = [
-        tuple(row)
-        for row in stats["popular"]
-    ]
-
-    bar_chart(demand, popular)
-
-    frequent = section(
-        right,
-        "Frequently booked services"
-    )
-
-    frequent_rows = [
-        (name, count)
-        for name, count in popular
-        if count > 1
-    ]
-
-    table(
-        frequent,
-        ("Service", "Bookings"),
-        frequent_rows,
-        height=5
-    )
-
-    note(
-        frequent,
-        "Services with more than one recorded booking."
-    )
-
-    fees = stats["fees"]
-
-    def money(value):
-
-        if value is None:
-            return "N/A"
-
-        return f"£{float(value):,.2f}"
-
-    heading(
-        parent,
-        "Service pricing"
-    )
-
-    metric_cards(
-        parent,
-        [
-            (
-                "Minimum fee",
-                money(fees[0]),
-                "Lowest listed service price",
-                "services"
-            ),
-            (
-                "Maximum fee",
-                money(fees[1]),
-                "Highest listed service price",
-                "services"
-            ),
-            (
-                "Average fee",
-                money(fees[2]),
-                "Mean listed service price",
-                "reports"
-            ),
-            (
-                "Sum of fees",
-                money(fees[3]),
-                "Sum of catalogue prices",
-                "reports"
-            )
-        ]
-    )
-
-    insights = section(
-        parent,
-        "Management insights"
-    )
-
-    if total:
-
-        note(
-            insights,
-            f"{scheduled} of {total} appointments "
-            "are marked Scheduled."
-        )
-
-        note(
-            insights,
-            f"{completed} appointments are completed "
-            f"({completion_rate:.1f}% of all records)."
-        )
-
-        note(
-            insights,
-            f"{cancelled} appointments are cancelled "
-            f"({cancellation_rate:.1f}% of all records)."
-        )
-
-    else:
-
-        note(
-            insights,
-            "No appointments have been recorded."
-        )
-
-    if popular:
-
-        top_service, bookings = max(
-            popular,
-            key=lambda row: row[1]
-        )
-
-        note(
-            insights,
-            f"The most booked service is {top_service}, "
-            f"with {bookings} recorded bookings."
-        )
-
-    overdue = [
-        row for row in appointments
-        if row[5] == "Scheduled"
-        and row not in upcoming(appointments)
-    ]
-
-    if overdue:
-
-        note(
-            insights,
-            f"{len(overdue)} scheduled appointments "
-            "have passed their recorded appointment time. "
-            "Review their status."
-        )
-
-    note(
-        insights,
-        "Service prices are catalogue values. "
-        "They do not represent collected revenue."
-    )
-
-    workload = section(
-        parent,
-        "Appointments by doctor"
-    )
-
-    doctor_counts = Counter(
-        row[2] for row in appointments
+    services = Counter(
+        row[3]
+        for row in rows
+        if row[5] != "Cancelled"
     )
 
     bar_chart(
-        workload,
-        doctor_counts.most_common(),
-        BLUE
+        service_body,
+        services.most_common()
     )
 
-
-def staff_page(parent, user, logic, refresh):
-
-    heading(
+    doctor_body = section(
         parent,
-        "Staff management",
-        "Manage healthcare professionals and specialisms."
+        "Appointments by healthcare professional"
     )
 
-    staff = logic.list_staff(user)
+    doctors = Counter(
+        row[2]
+        for row in rows
+        if row[5] != "Cancelled"
+    )
 
-    metric_cards(
+    bar_chart(
+        doctor_body,
+        doctors.most_common()
+    )
+
+    summary = section(
         parent,
-        [
+        "Appointment status summary"
+    )
+
+    counts = Counter(row[5] for row in rows)
+
+    report_rows = []
+
+    for status in (
+        "Scheduled",
+        "Completed",
+        "Cancelled"
+    ):
+
+        count = counts.get(status, 0)
+
+        percentage = (
+            count / len(rows) * 100
+            if rows else 0
+        )
+
+        report_rows.append(
             (
-                "Total staff",
-                len(staff),
-                "Registered staff members",
-                "staff"
-            ),
-            (
-                "Doctors",
-                sum(row[2] == "Doctor" for row in staff),
-                "Medical professionals",
-                "patients"
-            ),
-            (
-                "Nurses",
-                sum(row[2] == "Nurse" for row in staff),
-                "Nursing staff",
-                "services"
+                status,
+                count,
+                f"{percentage:.1f}%"
             )
-        ]
-    )
-
-    body = section(
-        parent,
-        "Staff directory"
-    )
+        )
 
     table(
-        body,
-        ("ID", "Name", "Role", "Specialism"),
-        staff
+        summary,
+        ("Status", "Total", "Percentage"),
+        report_rows,
+        height=3
     )
 
-    form = section(
+    database_report = section(
         parent,
-        "Add healthcare professional"
+        "Database aggregate results"
     )
 
-    name = field(form, "Full name")
+    report = logic.dashboard(user)
 
-    role = simple_choice(
-        form,
-        "Professional role",
-        ("Doctor", "Nurse", "Receptionist")
-    )
+    if isinstance(report, dict):
 
-    specialism = field(
-        form,
-        "Medical specialism"
-    )
-
-    def save():
-
-        if not role.get():
-            raise ValueError("Select a staff role.")
-
-        logic.add_staff(
-            user,
-            name.get(),
-            role.get(),
-            specialism.get()
-        )
-
-    button(
-        form,
-        "Add staff member",
-        lambda: run(save, refresh)
-    ).pack(anchor="w", pady=15)
-
-
-def services_page(parent, user, logic, refresh):
-
-    heading(
-        parent,
-        "Medical services",
-        "Maintain the service catalogue and consultation fees."
-    )
-
-    services = logic.list_services(user)
-
-    left, right = split(parent)
-
-    body = section(
-        left,
-        "Available services"
-    )
-
-    tree = table(
-        body,
-        ("ID", "Service", "Fee (£)"),
-        [
+        scalar_rows = [
             (
-                row[0],
-                row[1],
-                f"{float(row[2]):.2f}"
+                str(key).replace("_", " ").title(),
+                value
             )
-            for row in services
+            for key, value in report.items()
+            if isinstance(value, (int, float, str))
         ]
-    )
 
-    form = section(
-        right,
-        "Add or update service"
-    )
+        if scalar_rows:
 
-    name = field(form, "Service name")
-    fee = field(form, "Service fee (£)")
+            table(
+                database_report,
+                ("Metric", "Value"),
+                scalar_rows,
+                height=min(len(scalar_rows), 8)
+            )
 
-    def fill(event):
+        for key, value in report.items():
 
-        try:
+            if not isinstance(value, (list, tuple)):
+                continue
 
-            row = selected(tree)
+            if not value:
+                continue
 
-            name.delete(0, "end")
-            name.insert(0, row[1])
+            if all(
+                isinstance(item, (list, tuple))
+                and len(item) == 2
+                for item in value
+            ):
 
-            fee.delete(0, "end")
-            fee.insert(0, row[2])
+                note(
+                    database_report,
+                    str(key).replace("_", " ").title()
+                )
 
-        except ValueError:
-            pass
+                table(
+                    database_report,
+                    ("Category", "Value"),
+                    value,
+                    height=min(len(value), 6)
+                )
 
-    tree.bind(
-        "<<TreeviewSelect>>",
-        fill
-    )
-
-    button(
-        form,
-        "Add service",
-        lambda: run(
-            lambda: logic.add_service(
-                user,
-                name.get(),
-                fee.get()
-            ),
-            refresh
-        )
-    ).pack(fill="x", pady=(15, 6))
-
-    def update():
-
-        service_id = int(
-            selected(tree)[0]
-        )
-
-        logic.update_service(
-            user,
-            service_id,
-            name.get(),
-            fee.get()
-        )
-
-    button(
-        form,
-        "Update selected",
-        lambda: run(update, refresh),
-        False
-    ).pack(fill="x", pady=6)
-
-
-def accounts_page(parent, user, logic, refresh):
+def accounts_page(
+    parent,
+    user,
+    logic,
+    refresh
+):
 
     heading(
         parent,
         "User accounts",
-        "Manage authorised access to Riverside Medical Centre."
+        "Manage authorised access to the application."
     )
 
-    accounts = logic.list_users(user)
-
-    metric_cards(
-        parent,
-        [
-            (
-                "Total accounts",
-                len(accounts),
-                "Registered system accounts",
-                "accounts"
-            ),
-            (
-                "Doctor accounts",
-                sum(
-                    row[3] == "Doctor"
-                    for row in accounts
-                ),
-                "Clinical access",
-                "staff"
-            ),
-            (
-                "Patient accounts",
-                sum(
-                    row[3] == "Patient"
-                    for row in accounts
-                ),
-                "Patient portal access",
-                "patients"
-            )
-        ]
-    )
+    rows = get_accounts(logic, user)
 
     body = section(
         parent,
-        "Account directory"
+        "Registered user accounts"
     )
 
     table(
@@ -705,212 +666,57 @@ def accounts_page(parent, user, logic, refresh):
         (
             "ID",
             "Username",
-            "Display Name",
+            "Display name",
             "Role",
             "Patient ID",
             "Staff ID"
         ),
-        accounts,
-        height=6
-    )
-
-    left, right = split(parent)
-
-    form = section(
-        left,
-        "Create user account"
-    )
-
-    username = field(form, "Username")
-
-    password = field(
-        form,
-        "Password",
-        secret=True
-    )
-
-    show_password = tk.BooleanVar(value=False)
-
-    ttk.Checkbutton(
-        form,
-        text="Show password",
-        variable=show_password,
-        command=lambda: password.configure(
-            show="" if show_password.get() else "•"
-        )
-    ).pack(anchor="w", pady=5)
-
-    name = field(form, "Display name")
-
-    role = simple_choice(
-        form,
-        "Account role",
-        (
-            "Administrator",
-            "Doctor",
-            "Receptionist",
-            "Patient"
-        )
-    )
-
-    linked = simple_choice(
-        form,
-        "Linked patient or doctor",
-        ()
-    )
-
-    linked.configure(state="disabled")
-
-    links = {}
-
-    help_body = section(
-        right,
-        "Account permissions"
-    )
-
-    permissions = tk.Label(
-        help_body,
-        text="Select an account role.",
-        bg=WHITE,
-        fg=NAVY,
-        wraplength=260,
-        justify="left",
-        font=(FONT, 11)
-    )
-
-    permissions.pack(anchor="w", pady=8)
-
-    role_descriptions = {
-        "Administrator":
-            "Manage patients, staff, services, "
-            "appointments, reports and accounts.",
-
-        "Doctor":
-            "Access assigned patients and appointments. "
-            "Record consultation outcomes.",
-
-        "Receptionist":
-            "Register patients and manage appointments.",
-
-        "Patient":
-            "Access personal appointments and "
-            "permitted consultation records."
-    }
-
-    def update_role(event=None):
-
-        links.clear()
-
-        linked.set("")
-        linked.configure(values=())
-
-        chosen_role = role.get()
-
-        permissions.configure(
-            text=role_descriptions.get(
-                chosen_role,
-                ""
-            )
-        )
-
-        if chosen_role == "Doctor":
-
-            records = logic.list_professionals(user)
-
-            used_ids = {
-                str(row[5])
-                for row in accounts
-                if row[5] != ""
-            }
-
-        elif chosen_role == "Patient":
-
-            records = logic.list_patients(user)
-
-            used_ids = {
-                str(row[4])
-                for row in accounts
-                if row[4] != ""
-            }
-
-        else:
-
-            linked.configure(
-                state="disabled"
-            )
-
-            return
-
-        for record in records:
-
-            identifier = record[0]
-
-            if str(identifier) in used_ids:
-                continue
-
-            links[
-                f"{record[1]} (ID {identifier})"
-            ] = identifier
-
-        linked.configure(
-            values=list(links),
-            state="readonly"
-        )
-
-        if not links:
-
-            permissions.configure(
-                text=(
-                    role_descriptions[chosen_role]
-                    + "\n\nNo unlinked records available. "
-                    "Create the patient or doctor first."
-                )
-            )
-
-    role.bind(
-        "<<ComboboxSelected>>",
-        update_role
+        rows,
+        height=10
     )
 
     note(
-        help_body,
-        "Passwords must contain at least eight characters."
+        body,
+        "Passwords are not displayed. "
+        "Doctor and patient accounts must be "
+        "linked to the appropriate database record."
     )
 
-    note(
-        help_body,
-        "Doctor and patient accounts must be linked "
-        "to an existing database record."
-    )
+    def add():
 
-    def create():
-
-        if not role.get():
-            raise ValueError("Select an account role.")
-
-        linked_id = None
-
-        if role.get() in ("Doctor", "Patient"):
-
-            if linked.get() not in links:
-
-                raise ValueError(
-                    "Select an existing patient or doctor."
-                )
-
-            linked_id = links[linked.get()]
-
-        logic.create_user(
-            user,
-            username.get(),
-            password.get(),
-            role.get(),
-            name.get(),
-            linked_id
+        form_dialog(
+            parent,
+            "Create user account",
+            [
+                ("Username", "", None),
+                ("Password", "", None),
+                ("Display name", "", None),
+                (
+                    "Role",
+                    "",
+                    [
+                        "Administrator",
+                        "Doctor",
+                        "Receptionist",
+                        "Patient"
+                    ]
+                ),
+                ("Linked patient or staff ID", "", None)
+            ],
+            lambda username, password, name, role, linked_id:
+                logic.create_account(
+                    user,
+                    username,
+                    password,
+                    name,
+                    role,
+                    linked_id
+                ),
+            refresh
         )
 
     button(
-        form,
-        "Create account",
-        lambda: run(create, refresh)
-    ).pack(fill="x", pady=15)
+        body,
+        "+ Create account",
+        add
+    ).pack(anchor="w", pady=12)
