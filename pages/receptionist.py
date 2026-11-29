@@ -117,26 +117,16 @@ def show_receptionist(
         )
 
 def overview(parent, user, logic):
+    stats = logic.dashboard(user)
+
 
     rows = get_appointments(
         logic,
         user
     )
 
-    patients = get_patients(
-        logic,
-        user
-    )
 
-    scheduled = sum(
-        row[5] == "Scheduled"
-        for row in rows
-    )
 
-    cancelled = sum(
-        row[5] == "Cancelled"
-        for row in rows
-    )
 
     welcome(
         parent,
@@ -150,25 +140,25 @@ def overview(parent, user, logic):
         [
             (
                 "Today's bookings",
-                len(today_rows(rows)),
+                stats["today"],
                 "Non-cancelled visits today",
                 "calendar"
             ),
             (
                 "Registered patients",
-                len(patients),
+                stats["patients"],
                 "Patient directory",
                 "patients"
             ),
             (
                 "Scheduled visits",
-                scheduled,
+                stats["scheduled"],
                 "All scheduled appointments",
                 "clock"
             ),
             (
                 "Cancelled visits",
-                cancelled,
+                stats["cancelled"],
                 "All cancelled appointments",
                 "cancel"
             )
@@ -340,7 +330,7 @@ def availability_page(parent, user, logic):
             load
         )
 
-        load()
+        load(date.today().isoformat())
 
     doctor_box.bind(
         "<<ComboboxSelected>>",

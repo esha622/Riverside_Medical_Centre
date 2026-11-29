@@ -183,29 +183,9 @@ class ClinicLogic:
             ("Administrator", "Receptionist", "Doctor")
         )
 
-        records = self.dal.patients(search)
-
-        # Doctors can only see their assigned patients.
-
-        if account.role == "Doctor":
-
-            if account.staff_id is None:
-                raise PermissionError(
-                    "Doctor account is not linked to staff."
-                )
-
-            allowed_patient_ids = {
-                appointment.patient_id
-                for appointment in self.dal.appointments(
-                    staff_id=account.staff_id
-                )
-            }
-
-            records = [
-                patient
-                for patient in records
-                if patient.patient_id in allowed_patient_ids
-            ]
+        if account.role == "Doctor" and account.staff_id is None:
+            raise PermissionError("Doctor account is not linked to staff.")
+        records = self.dal.patients(search, staff_id=account.staff_id if account.role == "Doctor" else None)
 
         return [
             (
@@ -341,10 +321,6 @@ class ClinicLogic:
                 "Cannot delete this patient because "
                 "other records are linked to the patient."
             )
-
-    # ======================================================
-    # HEALTHCARE PROFESSIONAL MANAGEMENT
-    # ======================================================
 
     def staff(self, user):
         """
@@ -521,10 +497,6 @@ class ClinicLogic:
             role,
             specialism.strip()
         )
-
-    # ======================================================
-    # MEDICAL SERVICE MANAGEMENT
-    # ======================================================
 
     def services(self, user):
         """
@@ -965,8 +937,6 @@ class ClinicLogic:
                 "Consultation outcome is required."
             )
 
-        # Convert checkbox or dropdown values safely.
-
         if isinstance(follow_up, str):
 
             value = follow_up.strip().lower()
@@ -1020,12 +990,6 @@ class ClinicLogic:
         )
 
     def view_record(self, user, appointment_id):
-        """
-        Retrieve authorised consultation records.
-
-        Doctors can access their assigned consultations.
-        Patients can access their own consultations.
-        """
 
         account = self.require(
             user,
@@ -1040,7 +1004,6 @@ class ClinicLogic:
 
         if appointment is None:
             raise ValueError("Appointment not found.")
-
         if account.role == "Doctor":
 
             if account.staff_id is None:
@@ -1052,7 +1015,6 @@ class ClinicLogic:
                 raise PermissionError(
                     "You cannot access this consultation record."
                 )
-
         elif account.role == "Patient":
 
             if account.patient_id is None:
@@ -1065,7 +1027,7 @@ class ClinicLogic:
                     "You cannot access another patient's record."
                 )
 
-        record = appointment.record
+        record = self.dal.get_record(appointment_id)
 
         if record is None:
             return None
@@ -1320,121 +1282,23 @@ class ClinicLogic:
         )
 
     def dashboard(self, user):
-        """
-        Return meaningful dashboard statistics based
-        on the logged-in user's role.
-        """
-
-        account = self.require(
-            user,
-            (
-                "Administrator",
-                "Receptionist",
-                "Doctor",
-                "Patient"
-            )
-        )
-
-        appointments = self.visible_appointments(user)
-
-        today = date.today().isoformat()
-
-        scheduled = sum(
-            appointment[5] == "Scheduled"
-            for appointment in appointments
-        )
-
-        completed = sum(
-            appointment[5] == "Completed"
-            for appointment in appointments
-        )
-
-        cancelled = sum(
-            appointment[5] == "Cancelled"
-            for appointment in appointments
-        )
-
-        today_appointments = sum(
-            str(appointment[4])[:10] == today
-            for appointment in appointments
-        )
-
-        upcoming = 0
-
-        for appointment in appointments:
-
-            if appointment[5] != "Scheduled":
-                continue
-
-            try:
-                appointment_date = datetime.fromisoformat(
-                    str(appointment[4])
-                )
-
-                if appointment_date >= datetime.now():
-                    upcoming += 1
-
-            except (ValueError, TypeError):
-                continue
-
-        statistics = {
-            "appointments": len(appointments),
-            "scheduled": scheduled,
-            "completed": completed,
-            "cancelled": cancelled,
-            "today": today_appointments,
-            "today_appointments": today_appointments,
-            "upcoming": upcoming
-        }
-
+        account = self.require(user, ("Administrator", "Receptionist", "Doctor", "Patient"))
         if account.role == "Administrator":
-            report = dict(self.dal.report())
-
-            report.update(statistics)
-
-            report["patients"] = len(
-                self.patients(user)
-            )
-
-            report["staff"] = len(
-                self.staff(user)
-            )
-
-            report["doctors"] = len(
-                self.doctors(user)
-            )
-
-            report["services"] = len(
-                self.services(user)
-            )
-
-            report["accounts"] = len(
-                self.accounts(user)
-            )
-
-            return report
-
-        elif account.role == "Receptionist":
-
-            statistics["patients"] = len(
-                self.patients(user)
-            )
-
-            statistics["doctors"] = len(
-                self.doctors(user)
-            )
-
-            statistics["services"] = len(
-                self.services(user)
-            )
-
-        elif account.role == "Doctor":
-
-            statistics["patients"] = len(
-                self.patients(user)
-            )
-
-        return statistics
+            return self.dal.report()
+        if account.role == "Doctor":
+            if account.staff_id is None:
+                raise PermissionError("Doctor account is not linked to staff.")
+            result = self.dal.statistics(staff_id=account.staff_id)
+            result["patients"] = result["assigned_patients"]
+            return result
+        if account.role == "Patient":
+            if account.patient_id is None:
+                raise PermissionError("Patient account is not linked.")
+            return self.dal.statistics(patient_id=account.patient_id)
+        result = self.dal.statistics()
+        counts = self.dal.directory_counts()
+        result.update({key: counts[key] for key in ("patients", "doctors", "services")})
+        return result
 
     def get_dashboard_stats(self, user):
         """

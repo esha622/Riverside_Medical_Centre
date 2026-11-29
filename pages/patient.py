@@ -46,6 +46,7 @@ def show_patient(
         overview(
             parent,
             user,
+            logic,
             rows
         )
 
@@ -102,7 +103,9 @@ def show_patient(
             user
         )
 
-def overview(parent, user, rows):
+def overview(parent, user, logic, rows):
+    stats = logic.dashboard(user)
+
 
     hero = tk.Frame(
         parent,
@@ -166,34 +169,26 @@ def overview(parent, user, rows):
 
     future = upcoming(rows)
 
-    completed = sum(
-        row[5] == "Completed"
-        for row in rows
-    )
 
-    cancelled = sum(
-        row[5] == "Cancelled"
-        for row in rows
-    )
 
     metric_cards(
         parent,
         [
             (
                 "Upcoming appointments",
-                len(future),
+                stats["upcoming"],
                 "Your future scheduled visits",
                 "calendar"
             ),
             (
                 "Completed appointments",
-                completed,
+                stats["completed"],
                 "Your previous completed visits",
                 "check"
             ),
             (
                 "Cancelled appointments",
-                cancelled,
+                stats["cancelled"],
                 "Your cancelled bookings",
                 "cancel"
             )

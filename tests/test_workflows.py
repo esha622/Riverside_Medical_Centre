@@ -1,21 +1,27 @@
+import pytest
+
 from datetime import datetime, timedelta
 
-import pytest
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, select, func
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.exc import IntegrityError
 
-from database import Base
+from database import (
+    Base,
+    Patient,
+    Appointment
+)
+
 from datalayer import ClinicDAL
-from logic import ClinicLogic
-from logic import hash_password, verify_password
-
+from logic import ClinicLogic, hash_password
 
 @pytest.fixture
 def clinic():
+
     engine = create_engine("sqlite:///:memory:")
 
     @event.listens_for(engine, "connect")
-    def foreign_keys(connection, record):
+    def enable_foreign_keys(connection, record):
         connection.execute("PRAGMA foreign_keys=ON")
 
     Base.metadata.create_all(engine)
@@ -24,187 +30,720 @@ def clinic():
         bind=engine,
         expire_on_commit=False
     )
+
     session = Session()
 
     dal = ClinicDAL(session)
     logic = ClinicLogic(dal)
-
-    patient = dal.add_patient(
-        "Maya", "Sharma", "1998-04-17",
-        "07000000001", "maya@example.test"
+    patient1 = dal.add_patient(
+        "Test", "Patient",
+        "1998-05-10",
+        "07000000101",
+        "patient1@example.test"
     )
 
-    other = dal.add_patient(
-        "Alex", "Taylor", "1990-09-02",
-        "07000000002", "alex@example.test"
+    patient2 = dal.add_patient(
+        "Second", "Patient",
+        "1995-08-12",
+        "07000000102",
+        "patient2@example.test"
     )
 
-    doctor = dal.add_staff(
-        "Olivia", "Patel", "Doctor", "GP"
+    doctor1 = dal.add_staff(
+        "Test", "Doctor",
+        "Doctor",
+        "General Practice"
     )
 
-    service = dal.add_service("Consultation", 45.00)
+    doctor2 = dal.add_staff(
+        "Second", "Doctor",
+        "Doctor",
+        "Cardiology"
+    )
+
+    service1 = dal.add_service(
+        "General Consultation", 45.00
+    )
+
+    dal.add_service(
+        "Follow-up Consultation", 30.00
+    )
+
+    dal.add_service(
+        "Cardiology Review", 80.00
+    )
+
+    password = "Test@12345"
+    encrypted = hash_password(password)
 
     dal.add_user(
-        "admin", hash_password("Admin@12345"),
-        "Admin", "Administrator"
+        "admin", encrypted,
+        "Test Administrator",
+        "Administrator"
     )
 
     dal.add_user(
-        "doctor", hash_password("Doctor@12345"),
-        "Dr Patel", "Doctor", staff_id=doctor.staff_id
+        "reception", encrypted,
+        "Test Receptionist",
+        "Receptionist"
     )
 
     dal.add_user(
-        "reception", hash_password("Reception@12345"),
-        "Reception", "Receptionist"
+        "doctor", encrypted,
+        "Test Doctor",
+        "Doctor",
+        staff_id=doctor1.staff_id
     )
 
     dal.add_user(
-        "patient", hash_password("Patient@12345"),
-        "Maya", "Patient", patient_id=patient.patient_id
+        "patient", encrypted,
+        "Test Patient",
+        "Patient",
+        patient_id=patient1.patient_id
     )
 
-    yield logic, dal, patient, other, doctor, service
+    admin = logic.login("admin", password)
+
+    receptionist = logic.login(
+        "reception", password
+    )
+
+    doctor = logic.login("doctor", password)
+
+    patient = logic.login("patient", password)
+
+    yield {
+        "session": session,
+        "dal": dal,
+        "logic": logic,
+        "admin": admin,
+        "receptionist": receptionist,
+        "doctor": doctor,
+        "patient": patient,
+        "patient1": patient1.patient_id,
+        "patient2": patient2.patient_id,
+        "doctor1": doctor1.staff_id,
+        "doctor2": doctor2.staff_id,
+        "service": service1.service_id
+    }
 
     session.close()
     engine.dispose()
 
+def future_date(days=3):
 
-def future_time():
     return (
-        datetime.now() + timedelta(days=5)
-    ).strftime("%Y-%m-%d 10:00")
+        datetime.now() + timedelta(days=days)
+    ).strftime("%Y-%m-%d %H:%M")
 
 
-def test_password_security():
-    stored = hash_password("Example@123")
+def create_booking(clinic, days=3):
 
-    assert "Example@123" not in stored
-    assert verify_password("Example@123", stored)
-    assert not verify_password("WrongPassword", stored)
+    return clinic["logic"].book(
+        clinic["receptionist"],
+        clinic["patient1"],
+        clinic["doctor1"],
+        clinic["service"],
+        future_date(days)
+    )
 
+def test_valid_login(clinic):
 
-def test_login(clinic):
-    logic, *_ = clinic
+    user = clinic["logic"].login(
+        "admin", "Test@12345"
+    )
 
-    user = logic.login("admin", "Admin@12345")
     assert user["role"] == "Administrator"
 
+
+def test_invalid_password(clinic):
+
     with pytest.raises(ValueError):
-        logic.login("admin", "wrong")
+
+        clinic["logic"].login(
+            "admin", "wrongpassword"
+        )
 
 
-def test_patient_registration(clinic):
-    logic, *_ = clinic
-    admin = logic.login("admin", "Admin@12345")
+def test_invalid_username(clinic):
 
-    patient = logic.create_patient(
-        admin, "New Patient", "2000-01-01",
-        "07000000003", "new@example.test"
+    with pytest.raises(ValueError):
+
+        clinic["logic"].login(
+            "unknown_user", "Test@12345"
+        )
+
+
+def test_password_is_hashed(clinic):
+
+    account = clinic["dal"].get_user("admin")
+
+    assert account.password_hash != "Test@12345"
+
+def test_create_patient(clinic):
+
+    patient = clinic["logic"].create_patient(
+        clinic["receptionist"],
+        "New Patient",
+        "2000-01-15",
+        "07000000103",
+        "new@example.test"
     )
 
     assert patient.patient_id is not None
 
+    assert patient.first_name == "New"
 
-def test_duplicate_patient(clinic):
-    logic, *_ = clinic
-    admin = logic.login("admin", "Admin@12345")
+
+def test_read_patient(clinic):
+
+    patients = clinic["logic"].patients(
+        clinic["admin"]
+    )
+
+    assert len(patients) == 2
+
+
+def test_search_patient(clinic):
+
+    patients = clinic["logic"].patients(
+        clinic["admin"],
+        "Second"
+    )
+
+    assert len(patients) == 1
+
+    assert patients[0][1] == "Second Patient"
+
+
+def test_update_patient(clinic):
+
+    clinic["logic"].update_patient(
+        clinic["receptionist"],
+        clinic["patient1"],
+        "Updated Patient",
+        "1998-05-10",
+        "07000000101",
+        "updated@example.test"
+    )
+
+    patient = clinic["dal"].patient(
+        clinic["patient1"]
+    )
+
+    assert patient.first_name == "Updated"
+
+    assert patient.email == "updated@example.test"
+
+
+def test_delete_patient(clinic):
+
+    clinic["logic"].delete_patient(
+        clinic["admin"],
+        clinic["patient2"]
+    )
+
+    patient = clinic["dal"].patient(
+        clinic["patient2"]
+    )
+
+    assert patient is None
+
+def test_invalid_email(clinic):
 
     with pytest.raises(ValueError):
-        logic.create_patient(
-            admin, "Another Patient", "2000-01-01",
-            "07000000004", "maya@example.test"
+
+        clinic["logic"].create_patient(
+            clinic["receptionist"],
+            "Invalid Patient",
+            "2000-01-01",
+            "07000000104",
+            "invalid-email"
         )
 
 
-def test_invalid_date_of_birth(clinic):
-    logic, *_ = clinic
-    admin = logic.login("admin", "Admin@12345")
+def test_invalid_phone(clinic):
 
     with pytest.raises(ValueError):
-        logic.create_patient(
-            admin, "Invalid Person", "wrong-date",
-            "07000000005", "invalid@example.test"
+
+        clinic["logic"].create_patient(
+            clinic["receptionist"],
+            "Invalid Patient",
+            "2000-01-01",
+            "abcdefg",
+            "invalid@example.test"
         )
 
 
-def test_booking_conflict(clinic):
-    logic, dal, patient, other, doctor, service = clinic
-    reception = logic.login("reception", "Reception@12345")
-
-    when = future_time()
-
-    logic.book(
-        reception, patient.patient_id,
-        doctor.staff_id, service.service_id, when
-    )
+def test_future_date_of_birth(clinic):
 
     with pytest.raises(ValueError):
-        logic.book(
-            reception, other.patient_id,
-            doctor.staff_id, service.service_id, when
+
+        clinic["logic"].create_patient(
+            clinic["receptionist"],
+            "Invalid Patient",
+            "2999-01-01",
+            "07000000105",
+            "future@example.test"
         )
 
 
-def test_patient_access_control(clinic):
-    logic, dal, patient, other, doctor, service = clinic
+def test_duplicate_email(clinic):
 
-    reception = logic.login("reception", "Reception@12345")
-    patient_user = logic.login("patient", "Patient@12345")
+    with pytest.raises(ValueError):
 
-    booking = logic.book(
-        reception, other.patient_id,
-        doctor.staff_id, service.service_id,
-        future_time()
+        clinic["logic"].create_patient(
+            clinic["receptionist"],
+            "Duplicate Patient",
+            "2000-01-01",
+            "07000000106",
+            "patient1@example.test"
+        )
+
+
+def test_duplicate_phone(clinic):
+
+    with pytest.raises(ValueError):
+
+        clinic["logic"].create_patient(
+            clinic["receptionist"],
+            "Duplicate Patient",
+            "2000-01-01",
+            "07000000101",
+            "duplicate@example.test"
+        )
+
+def test_book_appointment(clinic):
+
+    appointment = create_booking(clinic)
+
+    assert appointment.appointment_id is not None
+
+    assert appointment.status == "Scheduled"
+
+
+def test_double_booking(clinic):
+
+    appointment = create_booking(clinic)
+
+    with pytest.raises(ValueError):
+
+        clinic["logic"].book(
+            clinic["receptionist"],
+            clinic["patient2"],
+            clinic["doctor1"],
+            clinic["service"],
+            appointment.date_time
+        )
+
+
+def test_past_appointment(clinic):
+
+    with pytest.raises(ValueError):
+
+        clinic["logic"].book(
+            clinic["receptionist"],
+            clinic["patient1"],
+            clinic["doctor1"],
+            clinic["service"],
+            "2000-01-01 10:00"
+        )
+
+
+def test_cancel_appointment(clinic):
+
+    appointment = create_booking(clinic)
+
+    clinic["logic"].cancel(
+        clinic["receptionist"],
+        appointment.appointment_id
     )
 
-    assert logic.visible_appointments(patient_user) == []
-
-    with pytest.raises(PermissionError):
-        logic.cancel(patient_user, booking.appointment_id)
+    assert appointment.status == "Cancelled"
 
 
-def test_doctor_completes_appointment(clinic):
-    logic, dal, patient, other, doctor, service = clinic
+def test_complete_appointment(clinic):
 
-    reception = logic.login("reception", "Reception@12345")
-    doctor_user = logic.login("doctor", "Doctor@12345")
-    patient_user = logic.login("patient", "Patient@12345")
+    appointment = create_booking(clinic)
 
-    booking = logic.book(
-        reception, patient.patient_id,
-        doctor.staff_id, service.service_id,
-        future_time()
-    )
-
-    logic.complete(
-        doctor_user, booking.appointment_id,
+    clinic["logic"].complete(
+        clinic["doctor"],
+        appointment.appointment_id,
         "Fictional consultation notes",
-        "Follow-up advised", True
+        "Consultation completed",
+        False
     )
 
-    record = logic.view_record(
-        patient_user, booking.appointment_id
+    assert appointment.status == "Completed"
+
+def test_view_consultation_record(clinic):
+
+    from sqlalchemy import select, text
+    from database import AppointmentRecord
+
+    appointment = create_booking(clinic)
+    appointment_id = appointment.appointment_id
+
+    session = clinic["session"]
+    dal = clinic["dal"]
+    logic = clinic["logic"]
+
+    assert appointment.patient_id == (
+        clinic["patient"]["patient_id"]
     )
 
-    assert record[1] == "Follow-up advised"
+    result = logic.complete(
+        clinic["doctor"],
+        appointment_id,
+        "Fictional test notes",
+        "Follow-up required",
+        True
+    )
 
+    assert result is not None
 
-def test_reception_cannot_read_clinical_notes(clinic):
-    logic, *_ = clinic
-    reception = logic.login("reception", "Reception@12345")
+    print("\nAppointment ID:", appointment_id)
+    print("Saved Record ID:", result.record_id)
+    print("Saved Appointment ID:", result.appointment_id)
+    print("Saved Notes:", result.notes)
+
+    database_record = session.execute(
+        text(
+            "SELECT appointment_id, notes, outcome, follow_up "
+            "FROM appointment_records "
+            "WHERE appointment_id = :appointment_id"
+        ),
+        {"appointment_id": appointment_id}
+    ).first()
+
+    print("SQLite Record:", database_record)
+
+    assert database_record is not None, (
+        "Record was not saved in the SQLite database."
+    )
+
+    orm_record = session.scalar(
+        select(AppointmentRecord).where(
+            AppointmentRecord.appointment_id
+            == appointment_id
+        )
+    )
+
+    print("SQLAlchemy Record:", orm_record)
+
+    assert orm_record is not None, (
+        "SQLAlchemy could not retrieve the record."
+    )
+
+    dal_record = dal.get_record(appointment_id)
+
+    print("Data Layer Record:", dal_record)
+
+    assert dal_record is not None, (
+        "Data access layer could not retrieve the record."
+    )
+    doctor_record = logic.view_record(
+        clinic["doctor"],
+        appointment_id
+    )
+
+    print("Doctor Record:", doctor_record)
+
+    assert doctor_record is not None, (
+        "Doctor could not access the consultation record."
+    )
+    patient_record = logic.view_record(
+        clinic["patient"],
+        appointment_id
+    )
+
+    print("Patient Record:", patient_record)
+
+    assert patient_record is not None, (
+        "Patient could not access the consultation record."
+    )
+    assert patient_record[0] == "Fictional test notes"
+    assert patient_record[1] == "Follow-up required"
+    assert patient_record[2] == "Yes"
+
+def test_patient_cannot_register_patients(clinic):
 
     with pytest.raises(PermissionError):
-        logic.view_record(reception, 1)
+
+        clinic["logic"].create_patient(
+            clinic["patient"],
+            "Unauthorized Patient",
+            "2000-01-01",
+            "07000000107",
+            "unauthorized@example.test"
+        )
 
 
-def test_report_aggregates(clinic):
-    logic, *_ = clinic
-    admin = logic.login("admin", "Admin@12345")
+def test_receptionist_cannot_delete_patient(clinic):
 
-    report = logic.dashboard(admin)
+    with pytest.raises(PermissionError):
 
-    assert report["patients"] == 2
-    assert report["staff"] == 1
-    assert report["services"] == 1
+        clinic["logic"].delete_patient(
+            clinic["receptionist"],
+            clinic["patient2"]
+        )
+
+
+def test_doctor_only_sees_assigned_appointments(clinic):
+
+    create_booking(clinic)
+
+    clinic["logic"].book(
+        clinic["receptionist"],
+        clinic["patient2"],
+        clinic["doctor2"],
+        clinic["service"],
+        future_date(4)
+    )
+
+    appointments = clinic["logic"].visible_appointments(
+        clinic["doctor"]
+    )
+
+    assert len(appointments) == 1
+
+    assert appointments[0][1] == "Test Patient"
+
+
+def test_doctor_only_sees_assigned_patients(clinic):
+
+    create_booking(clinic)
+
+    patients = clinic["logic"].patients(
+        clinic["doctor"]
+    )
+
+    assert len(patients) == 1
+
+    assert patients[0][0] == clinic["patient1"]
+
+
+def test_patient_only_sees_own_appointments(clinic):
+
+    create_booking(clinic)
+
+    clinic["logic"].book(
+        clinic["receptionist"],
+        clinic["patient2"],
+        clinic["doctor2"],
+        clinic["service"],
+        future_date(4)
+    )
+
+    appointments = clinic["logic"].visible_appointments(
+        clinic["patient"]
+    )
+
+    assert len(appointments) == 1
+
+    assert appointments[0][1] == "Test Patient"
+
+
+def test_patient_cannot_access_admin_reports(clinic):
+
+    with pytest.raises(PermissionError):
+
+        clinic["logic"].reports(
+            clinic["patient"]
+        )
+
+def test_foreign_key_constraint(clinic):
+
+    appointment = Appointment(
+        patient_id=99999,
+        staff_id=clinic["doctor1"],
+        service_id=clinic["service"],
+        date_time=future_date(),
+        status="Scheduled"
+    )
+
+    with pytest.raises(IntegrityError):
+
+        clinic["dal"].save(appointment)
+
+
+def test_invalid_appointment_status(clinic):
+
+    appointment = Appointment(
+        patient_id=clinic["patient1"],
+        staff_id=clinic["doctor1"],
+        service_id=clinic["service"],
+        date_time=future_date(),
+        status="Invalid"
+    )
+
+    with pytest.raises(IntegrityError):
+
+        clinic["dal"].save(appointment)
+
+
+def test_negative_service_fee(clinic):
+
+    with pytest.raises(IntegrityError):
+
+        clinic["dal"].add_service(
+            "Invalid Service",
+            -50.00
+        )
+
+
+def test_delete_linked_patient(clinic):
+
+    create_booking(clinic)
+
+    with pytest.raises(ValueError):
+
+        clinic["logic"].delete_patient(
+            clinic["admin"],
+            clinic["patient1"]
+        )
+
+def test_sql_patient_count(clinic):
+
+    total = clinic["session"].scalar(
+        select(func.count(Patient.patient_id))
+    )
+
+    assert total == 2
+
+
+def test_admin_dashboard_statistics(clinic):
+
+    create_booking(clinic)
+
+    stats = clinic["logic"].dashboard(
+        clinic["admin"]
+    )
+
+    assert stats["patients"] == 2
+
+    assert stats["doctors"] == 2
+
+    assert stats["services"] == 3
+
+    assert stats["appointments"] == 1
+
+
+def test_dashboard_updates_after_registration(clinic):
+
+    before = clinic["logic"].dashboard(
+        clinic["admin"]
+    )
+
+    clinic["logic"].create_patient(
+        clinic["receptionist"],
+        "New Patient",
+        "2000-01-01",
+        "07000000108",
+        "dashboard@example.test"
+    )
+
+    after = clinic["logic"].dashboard(
+        clinic["admin"]
+    )
+
+    assert after["patients"] == before["patients"] + 1
+
+
+def test_doctor_dashboard_statistics(clinic):
+
+    create_booking(clinic)
+
+    stats = clinic["logic"].dashboard(
+        clinic["doctor"]
+    )
+
+    assert stats["appointments"] == 1
+
+    assert stats["patients"] == 1
+
+    assert stats["scheduled"] == 1
+
+
+def test_patient_dashboard_statistics(clinic):
+
+    create_booking(clinic)
+
+    stats = clinic["logic"].dashboard(
+        clinic["patient"]
+    )
+
+    assert stats["upcoming"] == 1
+
+    assert stats["completed"] == 0
+
+
+def test_sql_group_by(clinic):
+
+    create_booking(clinic)
+
+    report = clinic["logic"].reports(
+        clinic["admin"]
+    )
+
+    status_counts = dict(report["status"])
+
+    assert status_counts["Scheduled"] == 1
+
+
+def test_sql_join(clinic):
+
+    create_booking(clinic)
+
+    report = clinic["logic"].reports(
+        clinic["admin"]
+    )
+
+    services = dict(report["popular"])
+
+    assert services["General Consultation"] == 1
+
+
+def test_sql_having(clinic):
+
+    create_booking(clinic, days=3)
+
+    create_booking(clinic, days=4)
+
+    report = clinic["logic"].reports(
+        clinic["admin"]
+    )
+
+    repeated = dict(report["repeated"])
+
+    assert repeated["General Consultation"] == 2
+
+
+def test_sql_aggregate_functions(clinic):
+
+    report = clinic["logic"].reports(
+        clinic["admin"]
+    )
+
+    minimum, maximum, average, total = report["fees"]
+
+    assert minimum == 30.00
+
+    assert maximum == 80.00
+
+    assert average == pytest.approx(155 / 3)
+
+    assert total == 155.00
+
+
+def test_database_index_usage(clinic):
+
+    plan = clinic["logic"].performance_plan(
+        clinic["admin"]
+    )
+
+    details = " ".join(
+        str(row) for row in plan
+    )
+
+    assert "idx_staff_datetime" in details

@@ -452,33 +452,9 @@ class RiversideGUI:
                     font=(FONT, 9, "bold")
                 )
 
-            chart_top = y + 120
-            chart_bottom = y + card_height - 20
-
-            chart_height = max(
-                10,
-                chart_bottom - chart_top
-            )
-
-            bars = [
-                0.35, 0.60, 0.45,
-                0.85, 0.65, 0.95, 0.75
-            ]
-
-            spacing = (card_width - 50) / len(bars)
-
-            for i, value in enumerate(bars):
-
-                bar_x = x + 25 + i * spacing
-
-                canvas.create_rectangle(
-                    bar_x,
-                    chart_bottom - chart_height * value,
-                    bar_x + spacing * 0.65,
-                    chart_bottom,
-                    fill=PRIMARY if i == 5 else "#C5C5FF",
-                    outline=""
-                )
+            canvas.create_text(x + card_width / 2, y + card_height - 25,
+                               text="Sign in to view your dashboard",
+                               fill=PRIMARY, font=(FONT, 11))
 
             canvas.create_text(
                 width / 2,
@@ -642,8 +618,6 @@ class RiversideGUI:
             fg=MUTED,
             font=(FONT, 11)
         ).pack(side="right", padx=15)
-
-        # Scrollable content area
 
         container = tk.Frame(
             self.root,

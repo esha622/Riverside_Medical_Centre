@@ -95,9 +95,7 @@ def show_admin(
 
 def overview(parent, user, logic):
 
-    patients = get_patients(logic, user)
-    staff = get_staff(logic, user)
-    services = get_services(logic, user)
+    stats = logic.dashboard(user)
     rows = get_appointments(logic, user)
 
     welcome(
@@ -112,25 +110,25 @@ def overview(parent, user, logic):
         [
             (
                 "Total patients",
-                len(patients),
+                stats["patients"],
                 "Registered patient records",
                 "patients"
             ),
             (
                 "Healthcare staff",
-                len(staff),
+                stats["staff"],
                 "Registered staff members",
                 "staff"
             ),
             (
                 "Appointments",
-                len(rows),
+                stats["appointments"],
                 "All recorded appointments",
                 "calendar"
             ),
             (
                 "Medical services",
-                len(services),
+                stats["services"],
                 "Available clinic services",
                 "medical"
             )
@@ -160,16 +158,7 @@ def overview(parent, user, logic):
         "Most booked services"
     )
 
-    service_counts = Counter(
-        row[3]
-        for row in rows
-        if row[5] != "Cancelled"
-    )
-
-    bar_chart(
-        demand,
-        service_counts.most_common(5)
-    )
+    bar_chart(demand, stats["popular"][:5])
 
     schedule_panel(parent, rows)
 
@@ -457,189 +446,26 @@ def appointments_page(
     )
 
 def reports_page(parent, user, logic):
-
-    heading(
-        parent,
-        "Reports and analytics",
-        "Review meaningful operational summaries "
-        "from the clinic database."
-    )
-
-    rows = get_appointments(logic, user)
-
-    patients = get_patients(logic, user)
-    staff = get_staff(logic, user)
-
-    completed = sum(
-        row[5] == "Completed"
-        for row in rows
-    )
-
-    completion_rate = (
-        completed / len(rows) * 100
-        if rows else 0
-    )
-
-    metric_cards(
-        parent,
-        [
-            (
-                "Registered patients",
-                len(patients),
-                "Patient database",
-                "patients"
-            ),
-            (
-                "Healthcare staff",
-                len(staff),
-                "Staff database",
-                "staff"
-            ),
-            (
-                "Total appointments",
-                len(rows),
-                "All appointment statuses",
-                "calendar"
-            ),
-            (
-                "Completion rate",
-                f"{completion_rate:.1f}%",
-                "Completed / all appointments",
-                "check"
-            )
-        ]
-    )
-
-    left, right = split(parent)
-
-    status_body = section(
-        left,
-        "Appointments by status"
-    )
-
-    status_chart(status_body, rows)
-
-    service_body = section(
-        right,
-        "Service demand"
-    )
-
-    services = Counter(
-        row[3]
-        for row in rows
-        if row[5] != "Cancelled"
-    )
-
-    bar_chart(
-        service_body,
-        services.most_common()
-    )
-
-    doctor_body = section(
-        parent,
-        "Appointments by healthcare professional"
-    )
-
-    doctors = Counter(
-        row[2]
-        for row in rows
-        if row[5] != "Cancelled"
-    )
-
-    bar_chart(
-        doctor_body,
-        doctors.most_common()
-    )
-
-    summary = section(
-        parent,
-        "Appointment status summary"
-    )
-
-    counts = Counter(row[5] for row in rows)
-
-    report_rows = []
-
-    for status in (
-        "Scheduled",
-        "Completed",
-        "Cancelled"
-    ):
-
-        count = counts.get(status, 0)
-
-        percentage = (
-            count / len(rows) * 100
-            if rows else 0
-        )
-
-        report_rows.append(
-            (
-                status,
-                count,
-                f"{percentage:.1f}%"
-            )
-        )
-
-    table(
-        summary,
-        ("Status", "Total", "Percentage"),
-        report_rows,
-        height=3
-    )
-
-    database_report = section(
-        parent,
-        "Database aggregate results"
-    )
-
-    report = logic.dashboard(user)
-
-    if isinstance(report, dict):
-
-        scalar_rows = [
-            (
-                str(key).replace("_", " ").title(),
-                value
-            )
-            for key, value in report.items()
-            if isinstance(value, (int, float, str))
-        ]
-
-        if scalar_rows:
-
-            table(
-                database_report,
-                ("Metric", "Value"),
-                scalar_rows,
-                height=min(len(scalar_rows), 8)
-            )
-
-        for key, value in report.items():
-
-            if not isinstance(value, (list, tuple)):
-                continue
-
-            if not value:
-                continue
-
-            if all(
-                isinstance(item, (list, tuple))
-                and len(item) == 2
-                for item in value
-            ):
-
-                note(
-                    database_report,
-                    str(key).replace("_", " ").title()
-                )
-
-                table(
-                    database_report,
-                    ("Category", "Value"),
-                    value,
-                    height=min(len(value), 6)
-                )
+    heading(parent, "Reports and analytics", "Live SQL aggregate results from the clinic database.")
+    report = logic.reports(user)
+    total = report["appointments"]
+    rate = report["completed"] / total * 100 if total else 0
+    metric_cards(parent, [
+        ("Registered patients", report["patients"], "SQL COUNT", "patients"),
+        ("Healthcare staff", report["staff"], "SQL COUNT", "staff"),
+        ("Total appointments", total, "All statuses", "calendar"),
+        ("Completion rate", f"{rate:.1f}%", "Completed / all appointments", "check")])
+    counts = dict(report["status"])
+    body = section(parent, "Appointment status summary — GROUP BY")
+    table(body, ("Status", "Total", "Percentage"), [(status, counts.get(status, 0), f"{counts.get(status, 0) / total * 100 if total else 0:.1f}%") for status in ("Scheduled", "Completed", "Cancelled")], height=3)
+    for title, key in [("Service demand — JOIN and GROUP BY", "popular"), ("Appointments by doctor — JOIN and GROUP BY", "by_doctor"), ("Services with more than one booking — HAVING", "repeated")]:
+        body = section(parent, title)
+        bar_chart(body, report[key])
+        table(body, ("Category", "Bookings"), report[key], height=5)
+    body = section(parent, "Service catalogue fees — MIN, MAX, AVG, SUM")
+    table(body, ("Metric", "Value"), [(label, "N/A" if value is None else f"£{value:.2f}") for label, value in zip(("Minimum", "Maximum", "Average", "Sum of listed fees (not revenue)"), report["fees"])], height=4)
+    body = section(parent, "SQLite query execution plan")
+    table(body, ("ID", "Parent", "Auxiliary", "Detail"), logic.performance_plan(user), height=3)
 
 def accounts_page(
     parent,

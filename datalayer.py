@@ -1,12 +1,12 @@
-from sqlalchemy import select, func, or_, text
+from sqlalchemy import select, func, or_, text, case, String
+from sqlalchemy.orm import joinedload
+from datetime import datetime, date, timedelta
 from sqlalchemy.exc import SQLAlchemyError
 
 from database import (
     Patient, Staff, Service,
     Appointment, AppointmentRecord, User
 )
-
-
 class ClinicDAL:
 
     def __init__(self, session):
@@ -46,12 +46,15 @@ class ClinicDAL:
             staff_id=staff_id
         ))
 
-    def patients(self, search=""):
+    def patients(self, search="", staff_id=None):
         query = select(Patient)
+        if staff_id is not None:
+            query = query.where(Patient.patient_id.in_(select(Appointment.patient_id).where(Appointment.staff_id == staff_id)))
 
         if search.strip():
             term = f"%{search.strip()}%"
             query = query.where(or_(
+                (Patient.first_name + " " + Patient.last_name).ilike(term),
                 Patient.first_name.ilike(term),
                 Patient.last_name.ilike(term),
                 Patient.email.ilike(term),
@@ -158,7 +161,7 @@ class ClinicDAL:
 
     def appointments(self, patient_id=None, staff_id=None,
                      status=None):
-        query = select(Appointment)
+        query = select(Appointment).options(joinedload(Appointment.patient), joinedload(Appointment.staff), joinedload(Appointment.service))
 
         if patient_id is not None:
             query = query.where(
@@ -207,94 +210,131 @@ class ClinicDAL:
 
     def add_record(self, appointment_id, notes,
                    outcome, follow_up):
+
+        appointment_id = int(appointment_id)
+
         appointment = self.appointment(appointment_id)
+
         if appointment is None:
             raise ValueError("Appointment not found.")
 
-        record = appointment.record
-        if record is None:
-            record = AppointmentRecord(
-                appointment_id=appointment_id
+        try:
+
+            record = self.session.scalar(
+                select(AppointmentRecord).where(
+                    AppointmentRecord.appointment_id
+                    == appointment_id
+                )
             )
 
-        record.notes = notes
-        record.outcome = outcome
-        record.follow_up = follow_up
-        appointment.status = "Completed"
+            if record is None:
 
-        try:
+                record = AppointmentRecord(
+                    appointment_id=appointment_id,
+                    notes=notes,
+                    outcome=outcome,
+                    follow_up=follow_up
+                )
+
+            else:
+
+                record.notes = notes
+                record.outcome = outcome
+                record.follow_up = follow_up
+
+            appointment.record = record
+            appointment.status = "Completed"
+
             self.session.add(record)
+            self.session.flush()
             self.session.commit()
-            return record
+            self.session.expire_all()
+            saved_record = self.session.scalar(
+                select(AppointmentRecord).where(
+                    AppointmentRecord.appointment_id
+                    == appointment_id
+                )
+            )
+
+            if saved_record is None:
+                raise RuntimeError(
+                    "Consultation record could not be retrieved."
+                )
+
+            return saved_record
+
         except SQLAlchemyError:
+
             self.session.rollback()
             raise
 
+    def get_record(self, appointment_id):
+        """Retrieve the consultation record for an appointment."""
+        return self.session.scalar(
+            select(AppointmentRecord).where(
+                AppointmentRecord.appointment_id == int(appointment_id)
+            )
+        )
+
+    def statistics(self, patient_id=None, staff_id=None):
+        today = date.today().isoformat()
+        tomorrow = (date.today() + timedelta(days=1)).isoformat()
+        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        a = Appointment
+        query = select(
+            func.count(a.appointment_id).label("appointments"),
+            func.count(case((a.status == "Scheduled", 1))).label("scheduled"),
+            func.count(case((a.status == "Completed", 1))).label("completed"),
+            func.count(case((a.status == "Cancelled", 1))).label("cancelled"),
+            func.count(case(((a.date_time >= today) & (a.date_time < tomorrow) & (a.status != "Cancelled"), 1))).label("today"),
+            func.count(case(((a.date_time >= now) & (a.status == "Scheduled"), 1))).label("upcoming"),
+            func.count(func.distinct(a.patient_id)).label("assigned_patients")
+        )
+        if patient_id is not None:
+            query = query.where(a.patient_id == patient_id)
+        if staff_id is not None:
+            query = query.where(a.staff_id == staff_id)
+        result = dict(self.session.execute(query).one()._mapping)
+        result["today_appointments"] = result["today"]
+        return result
+
+    def count_records(self, model):
+        return self.session.scalar(select(func.count()).select_from(model))
+
+    def directory_counts(self):
+        return {"patients": self.count_records(Patient),
+                "staff": self.count_records(Staff),
+                "services": self.count_records(Service),
+                "accounts": self.count_records(User),
+                "doctors": self.session.scalar(select(func.count()).select_from(Staff).where(Staff.role == "Doctor"))}
+
     def report(self):
-        status_counts = self.session.execute(
-            select(
-                Appointment.status,
-                func.count(Appointment.appointment_id)
-            ).group_by(Appointment.status)
-        ).all()
+        a = Appointment
+        count = func.count(a.appointment_id)
+        status = select(a.status, count).group_by(a.status)
+        popular = (select(Service.service_name, count)
+                   .join(a, Service.service_id == a.service_id)
+                   .where(a.status != "Cancelled")
+                   .group_by(Service.service_id, Service.service_name)
+                   .order_by(count.desc(), Service.service_name))
+        doctors = (select(Staff.first_name + " " + Staff.last_name + " (#" + func.cast(Staff.staff_id, String) + ")", count)
+                   .join(a, Staff.staff_id == a.staff_id)
+                   .where(a.status != "Cancelled")
+                   .group_by(Staff.staff_id, Staff.first_name, Staff.last_name)
+                   .order_by(count.desc()))
+        fees = select(func.min(Service.fee), func.max(Service.fee), func.avg(Service.fee), func.sum(Service.fee))
+        result = self.statistics()
+        result.update(self.directory_counts())
+        for key, query in [("status", status), ("popular", popular), ("repeated", popular.having(count > 1)), ("by_doctor", doctors)]:
+            result[key] = [tuple(row) for row in self.session.execute(query)]
+        result["fees"] = tuple(self.session.execute(fees).one())
+        return result
 
-        popular_services = self.session.execute(
-            select(
-                Service.service_name,
-                func.count(Appointment.appointment_id)
-            )
-            .join(Appointment, Service.service_id ==
-                  Appointment.service_id)
-            .group_by(Service.service_id, Service.service_name)
-            .order_by(func.count(
-                Appointment.appointment_id
-            ).desc())
-        ).all()
-
-        fee_stats = self.session.execute(
-            select(
-                func.min(Service.fee),
-                func.max(Service.fee),
-                func.avg(Service.fee),
-                func.sum(Service.fee)
-            )
-        ).one()
-
-        repeated_services = self.session.execute(
-            select(
-                Service.service_name,
-                func.count(Appointment.appointment_id)
-            )
-            .join(Appointment, Service.service_id ==
-                  Appointment.service_id)
-            .group_by(Service.service_id, Service.service_name)
-            .having(func.count(
-                Appointment.appointment_id
-            ) > 1)
-        ).all()
-
-        return {
-            "patients": self.session.scalar(
-                select(func.count(Patient.patient_id))
-            ),
-            "staff": self.session.scalar(
-                select(func.count(Staff.staff_id))
-            ),
-            "appointments": self.session.scalar(
-                select(func.count(Appointment.appointment_id))
-            ),
-            "services": self.session.scalar(
-                select(func.count(Service.service_id))
-            ),
-            "status": status_counts,
-            "popular": popular_services,
-            "repeated": repeated_services,
-            "fees": fee_stats
-        }
-
-    def query_plan(self):
-        return self.session.execute(text(
-            "EXPLAIN QUERY PLAN "
-            "SELECT * FROM appointments "
-            "WHERE staff_id = 1 ORDER BY date_time"
-        )).all()
+    def query_plan(self, staff_id=None):
+        if staff_id is None:
+            staff_id = self.session.scalar(select(Staff.staff_id).where(Staff.role == "Doctor").order_by(Staff.staff_id).limit(1))
+        if staff_id is None:
+            return []
+        return [tuple(row) for row in self.session.execute(text(
+            "EXPLAIN QUERY PLAN SELECT * FROM appointments WHERE staff_id = :staff_id ORDER BY date_time"
+        ), {"staff_id": staff_id})]

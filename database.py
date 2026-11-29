@@ -145,7 +145,6 @@ class User(Base):
         ),
     )
 
-
 def start_database():
     Base.metadata.create_all(engine)
     return SessionLocal()

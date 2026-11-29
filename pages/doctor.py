@@ -93,6 +93,8 @@ def show_doctor(
         )
 
 def overview(parent, user, logic, rows):
+    stats = logic.dashboard(user)
+
 
     welcome(
         parent,
@@ -101,43 +103,34 @@ def overview(parent, user, logic, rows):
         "connected patient care."
     )
 
-    today = today_rows(rows)
     future = upcoming(rows)
 
-    completed = sum(
-        row[5] == "Completed"
-        for row in rows
-    )
 
-    patients = get_patients(
-        logic,
-        user
-    )
 
     metric_cards(
         parent,
         [
             (
                 "Today's appointments",
-                len(today),
+                stats["today"],
                 "Non-cancelled visits today",
                 "calendar"
             ),
             (
                 "Upcoming visits",
-                len(future),
+                stats["upcoming"],
                 "Future scheduled appointments",
                 "clock"
             ),
             (
                 "Completed consultations",
-                completed,
+                stats["completed"],
                 "Completed assigned visits",
                 "check"
             ),
             (
                 "Assigned patients",
-                len(patients),
+                stats["patients"],
                 "Patients linked to your schedule",
                 "patients"
             )
